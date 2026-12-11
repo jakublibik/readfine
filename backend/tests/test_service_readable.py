@@ -157,6 +157,29 @@ class TestStripPreExtractionNoise:
         html = '<article><p>hi</p><noscript><img src="/lazy.jpg"></noscript></article>'
         assert _strip_pre_extraction_noise(html) == html
 
+    def test_drops_the_dark_theme_variant_of_an_image(self):
+        # Cointelegraph's newsletter box: CSS shows one of the two, the extractor
+        # would keep both.
+        html = (
+            '<div><img src="/1-min-letter.png" class="size-full object-cover dark:hidden">'
+            '<img src="/1-min-letter-dark.png" class="hidden size-full object-cover dark:block">'
+            '</div>'
+        )
+        out = _strip_pre_extraction_noise(html)
+        assert "1-min-letter.png" in out
+        assert "1-min-letter-dark.png" not in out
+
+    @pytest.mark.parametrize("cls", [
+        "hidden md:block dark:block",  # shown on wide screens in the light theme too
+        "hidden",                      # hidden everywhere, not a dark variant
+        "dark:block",                  # never hidden
+        "hidden block dark:flex",      # contradictory: leave it to the page
+        "invisible dark:block",
+    ])
+    def test_keeps_images_that_are_not_dark_only(self, cls):
+        html = f'<p><img src="/a.png" class="{cls}"></p>'
+        assert _strip_pre_extraction_noise(html) == html
+
 
 class TestDedupeImages:
     def _count(self, html):
