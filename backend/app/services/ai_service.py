@@ -1187,6 +1187,13 @@ _SUMMARY_MAX_TOKENS = 1500
 _SUMMARY_CHARS_PER_TOKEN = 16
 
 
+# Context is mostly the model's own background knowledge, not a compression of
+# the article, so its cap does not grow with the article. 500 used to be the cap
+# and cut off a structured answer in Czech (more tokens per word than English)
+# after about 300 words. Unused tokens are not billed, so the slack is free.
+_CONTEXT_MAX_TOKENS = 1500
+
+
 def _summary_token_budget(content: str) -> int:
     """Output-token cap for summarizing *content*."""
     return max(
@@ -1251,15 +1258,19 @@ async def get_article_context(
     base_prompt: str | None = None,
     focus: str | None = None,
     language: str | None = None,
-) -> tuple[str, int, int]:
+) -> Completion:
     """Generate background context and significance, in *language* when given (see
-    ``_language_rule``). Returns (text, input_tokens, output_tokens)."""
+    ``_language_rule``). Like a summary, a context cut off by the token cap is
+    stored but flagged through ``truncated``."""
     instruction = base_prompt or _DEFAULT_CONTEXT_PROMPT
     if focus:
         instruction += f"\n\nFocus on: {focus}"
     prompt = _article_prompt(content, instruction, language)
-    answer = await _complete(prompt, client, provider, model, max_tokens=500)
-    return answer.text, answer.input_tokens, answer.output_tokens
+    return await _complete(
+        prompt, client, provider, model,
+        max_tokens=_CONTEXT_MAX_TOKENS,
+        reasoning_headroom=_ANTHROPIC_REASONING_BUDGET,
+    )
 
 
 async def chat_with_article(

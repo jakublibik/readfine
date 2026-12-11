@@ -1166,6 +1166,7 @@ def _article_response(article, state, feed_title, custom_title, labels) -> Artic
         ai_summary=state.ai_summary if state else None,
         ai_summary_truncated=state.ai_summary_truncated if state else False,
         ai_context=state.ai_context if state else None,
+        ai_context_truncated=state.ai_context_truncated if state else False,
         ai_score=state.ai_score if state else None,
         lexical_score=state.lexical_score if state else None,
         story_id=article.story_id,

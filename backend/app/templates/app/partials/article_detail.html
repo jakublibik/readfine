@@ -239,7 +239,7 @@
 
     <div id="ai-context-area-{{ article.id }}">
       {% if article.ai_context %}
-      {{ ai_context(article.id, article.ai_context) }}
+      {{ ai_context(article.id, article.ai_context, article.ai_context_truncated) }}
       {% else %}
       <div id="ai-context-{{ article.id }}"></div>
       {% endif %}

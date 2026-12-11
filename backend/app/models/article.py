@@ -151,6 +151,8 @@ class UserArticleState(Base):
     # over the API, and a regenerated summary just flips this back to False.
     ai_summary_truncated: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     ai_context: Mapped[str | None] = mapped_column(Text)
+    # Same as ai_summary_truncated, for the context.
+    ai_context_truncated: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     ai_filters_applied: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     # Relevance-score filters are waiting for this article's AI score (a label filter
     # sent it to scoring at fetch). Cleared by the AI pass, or by the fallback over the

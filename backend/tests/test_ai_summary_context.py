@@ -4,6 +4,8 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from app.services.ai_service import Completion
+
 
 @pytest.fixture(autouse=True)
 def reset_rate_limiter():
@@ -62,6 +64,7 @@ def make_state(**kwargs):
         "ai_summary": None,
         "ai_summary_truncated": False,
         "ai_context": None,
+        "ai_context_truncated": False,
     }
     defaults.update(kwargs)
     return SimpleNamespace(**defaults)
@@ -247,7 +250,7 @@ class TestHtmxAiContextTrigger:
             ),
             patch(
                 "app.services.ai_service.get_article_context",
-                new=AsyncMock(return_value=("Broader context text.", 10, 5)),
+                new=AsyncMock(return_value=Completion("Broader context text.", 10, 5)),
             ),
         ):
             resp = client.post("/htmx/articles/10/ai-context")
@@ -276,13 +279,50 @@ class TestHtmxAiContextTrigger:
             ),
             patch(
                 "app.services.ai_service.get_article_context",
-                new=AsyncMock(return_value=("Broader context text.", 10, 5)),
+                new=AsyncMock(return_value=Completion("Broader context text.", 10, 5)),
             ),
         ):
             resp = client.post("/htmx/articles/10/ai-context")
         assert resp.status_code == 200
         assert "Broader context text." in resp.text
         assert 'id="ai-context-10"' in resp.text
+
+    def test_context_cut_off_by_the_token_cap_is_stored_and_flagged(self, client, mock_db):
+        state = make_state()
+        setup_db(mock_db, scalars=[True, make_settings(), state], article=make_article())
+        with (
+            patch(
+                "app.services.ai_service.get_ai_client",
+                new=AsyncMock(return_value=(AsyncMock(), "anthropic", "claude-sonnet-4-6")),
+            ),
+            patch(
+                "app.services.ai_service.get_article_context",
+                new=AsyncMock(return_value=Completion("Cut off mid", 10, 1500, truncated=True)),
+            ),
+        ):
+            resp = client.post("/htmx/articles/10/ai-context")
+        assert resp.status_code == 200
+        assert "Cut off mid" in resp.text
+        assert "· truncated" in resp.text
+        assert state.ai_context == "Cut off mid"
+        assert state.ai_context_truncated is True
+
+    def test_complete_context_clears_an_old_truncated_flag(self, client, mock_db):
+        state = make_state(ai_context="Old cut off", ai_context_truncated=True)
+        setup_db(mock_db, scalars=[True, make_settings(), state], article=make_article())
+        with (
+            patch(
+                "app.services.ai_service.get_ai_client",
+                new=AsyncMock(return_value=(AsyncMock(), "anthropic", "claude-sonnet-4-6")),
+            ),
+            patch(
+                "app.services.ai_service.get_article_context",
+                new=AsyncMock(return_value=Completion("Whole answer.", 10, 50)),
+            ),
+        ):
+            resp = client.post("/htmx/articles/10/ai-context")
+        assert "· truncated" not in resp.text
+        assert state.ai_context_truncated is False
 
     def test_context_exception_returns_error_message(self, client, mock_db):
         setup_db(mock_db, scalars=[True, make_settings()], article=make_article())

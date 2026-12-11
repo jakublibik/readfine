@@ -43,8 +43,8 @@ def _ai_summary_block(article_id: int, summary: str, truncated: bool = False) ->
     return str(_ai_macros().ai_summary(article_id, summary, truncated))
 
 
-def _ai_context_block(article_id: int, context: str) -> str:
-    return str(_ai_macros().ai_context(article_id, context))
+def _ai_context_block(article_id: int, context: str, truncated: bool = False) -> str:
+    return str(_ai_macros().ai_context(article_id, context, truncated))
 
 
 _CHAT_MAX_MESSAGES = 10  # 5 user + 5 assistant turns
@@ -251,7 +251,7 @@ async def htmx_ai_context_trigger(
             )
 
         try:
-            result, in_tok, out_tok = await get_article_context(
+            answer = await get_article_context(
                 content_text, client, provider, model,
                 base_prompt=settings.ai_context_prompt,
                 focus=focus,
@@ -273,7 +273,8 @@ async def htmx_ai_context_trigger(
     if state is None:
         state = UserArticleState(user_id=user.id, article_id=article_id)
         db.add(state)
-    state.ai_context = result
+    state.ai_context = answer.text
+    state.ai_context_truncated = answer.truncated
 
     from sqlalchemy.dialects.postgresql import insert as pg_insert
     await db.execute(
@@ -284,8 +285,8 @@ async def htmx_ai_context_trigger(
             status="success",
             provider=provider,
             model=model,
-            input_tokens=in_tok,
-            output_tokens=out_tok,
+            input_tokens=answer.input_tokens,
+            output_tokens=answer.output_tokens,
             processed_at=now,
         ).on_conflict_do_update(
             index_elements=["article_id", "user_id", "operation"],
@@ -293,15 +294,15 @@ async def htmx_ai_context_trigger(
                 "status": "success",
                 "provider": provider,
                 "model": model,
-                "input_tokens": in_tok,
-                "output_tokens": out_tok,
+                "input_tokens": answer.input_tokens,
+                "output_tokens": answer.output_tokens,
                 "processed_at": now,
             },
         )
     )
     await db.commit()
 
-    return HTMLResponse(_ai_context_block(article_id, result))
+    return HTMLResponse(_ai_context_block(article_id, answer.text, answer.truncated))
 
 
 def _ai_chat_error_message(exc: Exception) -> str:

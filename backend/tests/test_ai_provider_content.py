@@ -769,6 +769,23 @@ class TestScoringModelRejection:
         assert await ai_service.scoring_model_rejection(1, "anthropic", None, db=None) is None
 
 
+class TestContextTokenBudget:
+    @pytest.mark.asyncio
+    async def test_context_gets_room_for_a_structured_answer_and_reasoning(self):
+        """500 tokens cut off a sectioned Czech context after ~300 words, and an
+        always-thinking model spent part of that on reasoning."""
+        from unittest.mock import AsyncMock, patch
+        from app.services import ai_service
+
+        fake = AsyncMock(return_value=ai_service.Completion("ok", 1, 1, truncated=True))
+        with patch.object(ai_service, "_complete", new=fake):
+            answer = await ai_service.get_article_context("Text", None, "anthropic", "m")
+        assert answer.truncated is True
+        kwargs = fake.call_args.kwargs
+        assert kwargs["max_tokens"] >= 1500
+        assert kwargs["reasoning_headroom"] == ai_service._ANTHROPIC_REASONING_BUDGET
+
+
 class TestSummaryTokenBudget:
     """The summary prompt scales length with the article, so the output cap does
     too — but never below a usable floor or above the cost ceiling."""
