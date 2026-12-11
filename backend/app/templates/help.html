@@ -651,6 +651,10 @@
                 doesn't arrive within 15 minutes, they run on the original.</li>
               <li>The basic relevance score reads the translated headline. AI scoring reads the article itself,
                 in its own language.</li>
+              <li>Catch me up and briefings get the original headlines, which the model understands well. The
+                default prompt writes in the language most headlines are in, so if a translated feed fills most of a
+                digest, the digest may come out in that feed's language. Add a line such as "Write in English" to
+                the custom prompt to fix it.</li>
               <li>Search still works on the original headline only.</li>
             </ul>
           </div>
