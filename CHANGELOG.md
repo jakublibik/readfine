@@ -12,6 +12,10 @@ The app shows this file at `/changelog`, with the `### Upgrade notes` sections f
 
 ## [Unreleased]
 
+### Upgrade notes
+
+- The privacy policy text changed (see Fixed). To move its "Last updated" date, save the legal details in **Admin → Settings** again.
+
 ### Added
 
 - Headlines of feeds in other languages can be translated by your AI model. Pick a language in **Settings → AI**, then tick **Translate titles** in a feed's settings, which also shows what a month of its headlines would cost. New headlines are translated as they arrive and the latest 100 unread ones right away. A small mark in the list shows the original on hover, and **Show original** in the article switches back. AI summaries and context for these feeds are written in your language too, and automatic summaries of starred articles need only 500 characters. Filters match the translated headline as well as the original, and the basic relevance score uses the translation, so a filter or term in your language works on these feeds. The article text stays in the original, and so does search.
@@ -20,6 +24,7 @@ The app shows this file at `/changelog`, with the `### Upgrade notes` sections f
 ### Changed
 
 - A YouTube video that a feed embeds as a linked thumbnail (Bitcoin Magazine's video posts, for example) now plays right in the article, like videos from YouTube feeds. Its chapter links seek the player instead of opening YouTube, and a second copy of the same thumbnail is left out. This applies to newly fetched articles.
+- The AI cost table knows the newest models (Claude Fable 5.2, GPT-6.2 and GPT-6.3, the Gemini 4 family, among others) and their current prices. A model it doesn't know is estimated at the price of the current generation instead of an older one.
 
 ### Fixed
 
@@ -31,7 +36,7 @@ The app shows this file at `/changelog`, with the `### Upgrade notes` sections f
 - Full text from some sites (Cointelegraph's newsletter boxes, for example) showed the same picture twice in a row, once in a lighter and once in a darker version. The page shows one of them depending on its theme, and Readfine now keeps only the light one. This applies to newly fetched articles.
 - An article with a long list of authors pushed the line under its title past the edge of the screen, and on a phone the whole article then scrolled sideways. The authors now wrap onto more lines.
 - In the dark theme, some gray links and buttons (in feed settings, filters and the welcome steps, among others) turned dark on hover and almost disappeared. They now get lighter, like the rest.
-- The privacy policy said the service sets a single cookie. It sets two (the session and a security token against cross-site request forgery), and the policy now says so, along with display preferences kept in the browser's local storage. To move its "Last updated" date, save the legal details in **Admin → Settings** again.
+- The privacy policy said the service sets a single cookie. It sets two (the session and a security token against cross-site request forgery), and the policy now says so, along with display preferences kept in the browser's local storage.
 
 ## [0.22.0] - 2026-10-18
 
