@@ -37,7 +37,7 @@ from app.utils.url_validator import (
     redact_url,
     validate_feed_url,
 )
-from app.utils.video import video_body_from_feed
+from app.utils.video import tidy_feed_videos, video_body_from_feed
 from app.fetcher import host_throttle
 from app.fetcher.errors import NotAFeed
 from app.fetcher.redirects import adopt_permanent_url
@@ -349,9 +349,7 @@ async def _save_articles(
         guid = _normalize_guid(entry.get("id") or entry.get("link") or entry.get("title") or "")
         content, content_source = _extract_content(entry)
         if content:
-            content = soften_nbsp_runs(nh3.clean(content))
-            if article_url:
-                content = rewrite_relative_urls(content, article_url)
+            content = _clean_entry_content(content, article_url)
 
         word_count, estimated_read_min = _reading_stats(content)
         pub = entry.get("published_parsed") or entry.get("updated_parsed")
@@ -560,6 +558,16 @@ def _dedup_state(row) -> dict:
 
 
 # ── helpers ──────────────────────────────────────────────────────────────────
+
+def _clean_entry_content(content: str, article_url: str | None) -> str:
+    """A feed item's HTML as stored: sanitized, links made absolute, videos tidied."""
+    content = soften_nbsp_runs(nh3.clean(content))
+    if article_url:
+        content = rewrite_relative_urls(content, article_url)
+    # After the URL rewrite: the video figures this builds point at our own relative
+    # proxy path, which the rewrite would resolve against the feed's site.
+    return tidy_feed_videos(content)
+
 
 def _extract_content(entry) -> tuple[str | None, str | None]:
     if entry.get("content"):

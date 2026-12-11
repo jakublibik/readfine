@@ -116,6 +116,139 @@ def rewrite_thumb_srcs(html: str | None) -> str | None:
     return _IMG_SRC_RE.sub(repl, html)
 
 
+# A YouTube thumbnail by any of the addresses it reaches us under: YouTube's own image
+# hosts, and our proxy path for the figures we build ourselves.
+_YT_THUMB_ANY_RE = re.compile(
+    r"(?:img\.youtube\.com/vi/|i\d?\.ytimg\.com/vi/|/img/video-thumb/youtube/)"
+    r"([A-Za-z0-9_-]{6,20})(?![A-Za-z0-9_-])"
+)
+_YT_HOST_THUMB_RE = re.compile(
+    r"(?:img\.youtube\.com/vi/|i\d?\.ytimg\.com/vi/)([A-Za-z0-9_-]{6,20})(?![A-Za-z0-9_-])"
+)
+_IMG_TAG_RE = re.compile(r'<img\b[^>]*?\bsrc="([^"]*)"[^>]*>(\s*<br\s*/?>\s*)?', re.IGNORECASE)
+# The play glyph some feeds lay over a thumbnail with inline styles. Our sanitizer drops
+# the styles, which leaves the glyph sitting under the picture as a link of its own.
+_PLAY_OVERLAY_RE = re.compile(
+    r'(<img\b[^>]*>)\s*<span>\s*(?:▶|&#9654;|&#x25b6;)\s*</span>', re.IGNORECASE
+)
+
+
+def drop_duplicate_video_thumbs(html: str | None) -> str | None:
+    """Remove a second copy of a video's thumbnail, and a play glyph cut loose from it.
+
+    Some WordPress feeds (Bitcoin Magazine's video posts) open an item with the YouTube
+    thumbnail and then repeat the same picture as an upload of their own, named after
+    the video id. Once a YouTube thumbnail has been seen, a later ``<img>`` whose src
+    carries the same id is dropped, along with the line break that followed it. The id
+    has to stand alone in the src (no letters or digits either side), so an unrelated
+    image whose name merely contains those characters is kept.
+    """
+    if not html:
+        return html
+    html = _PLAY_OVERLAY_RE.sub(r"\1", html)
+    seen: set[str] = set()
+
+    def repl(m: re.Match) -> str:
+        src = m.group(1)
+        if any(re.search(rf"(?<![A-Za-z0-9]){re.escape(vid)}(?![A-Za-z0-9])", src)
+               for vid in seen):
+            return ""
+        thumb = _YT_THUMB_ANY_RE.search(src)
+        if thumb:
+            seen.add(thumb.group(1))
+        return m.group(0)
+
+    return _IMG_TAG_RE.sub(repl, html)
+
+
+# A link whose only content is one image, as nh3 leaves it (double-quoted attributes).
+_LINKED_IMG_RE = re.compile(
+    r'<a\b[^>]*?\bhref="([^"]*)"[^>]*>\s*<img\b[^>]*?\bsrc="([^"]*)"[^>]*>\s*</a>',
+    re.IGNORECASE,
+)
+
+
+def linked_thumbs_to_video_figures(html: str | None) -> str | None:
+    """Turn a feed's own "thumbnail linking to YouTube" into the figure we store videos as.
+
+    A feed that embeds a video by hand writes a link to the watch page around the
+    video's thumbnail. Left alone, clicking it leaves for YouTube and the picture loads
+    from YouTube's servers. As our figure it gets the play badge, plays in the article
+    and loads its thumbnail through the proxy, like a video from a YouTube feed.
+
+    Only a link holding nothing but an image is converted, and only when the link and
+    the image name the same video id, so an ordinary picture that happens to link to
+    YouTube stays as the feed wrote it.
+    """
+    if not html:
+        return html
+
+    def repl(m: re.Match) -> str:
+        target = video_target(html_mod.unescape(m.group(1)))
+        # YouTube's own image hosts only: the link inside a figure we built carries
+        # our proxy path, and converting that again would nest a figure in a figure.
+        thumb = _YT_HOST_THUMB_RE.search(m.group(2))
+        if target and target[0] == "youtube" and thumb and thumb.group(1) == target[1]:
+            return video_figure("youtube", target[1])
+        return m.group(0)
+
+    return _LINKED_IMG_RE.sub(repl, html)
+
+
+# Our video figure's id, or the opening tag of a link: walked in document order.
+_FIGURE_OR_LINK_RE = re.compile(
+    r'<figure\b[^>]*?\bdata-video-provider="youtube"[^>]*?\bdata-video-id="([^"]*)"[^>]*>'
+    r'|<a\b(?![^>]*\bdata-seek=)[^>]*?\bhref="([^"]*)"[^>]*>',
+    re.IGNORECASE,
+)
+_YT_T_RE = re.compile(r"^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?$")
+
+
+def _youtube_start(href: str) -> int | None:
+    """Seconds from a watch link's ``t=`` (``90``, ``90s``, ``1m30s``), else None."""
+    t = dict(parse_qsl(urlsplit(href).query)).get("t")
+    m = _YT_T_RE.match(t or "")
+    if not t or not m:
+        return None
+    h, mi, s = (int(g or 0) for g in m.groups())
+    return h * 3600 + mi * 60 + s
+
+
+def link_chapter_marks(html: str | None) -> str | None:
+    """Make a feed's chapter links seek the player in the article.
+
+    A video description in a feed lists its chapters as links to the watch page at a
+    time (``watch?v=ID&t=59s``). Those that point at the video right above them get
+    ``data-seek``, which ``app.js`` reads to seek the player here instead of leaving for
+    YouTube; the href stays for anyone the script never reaches. The player a mark
+    seeks is the nearest video above it, so a link to any other video is left alone.
+    """
+    if not html:
+        return html
+    current: str | None = None
+
+    def repl(m: re.Match) -> str:
+        nonlocal current
+        if m.group(1) is not None:
+            current = m.group(1)
+            return m.group(0)
+        href = html_mod.unescape(m.group(2))
+        target = video_target(href)
+        if not current or target != ("youtube", current):
+            return m.group(0)
+        seconds = _youtube_start(href)
+        if seconds is None:
+            return m.group(0)
+        return m.group(0)[:-1] + f' data-seek="{seconds}">'
+
+    return _FIGURE_OR_LINK_RE.sub(repl, html)
+
+
+def tidy_feed_videos(html: str | None) -> str | None:
+    """Clean up hand-embedded videos in sanitized feed content (see the three steps)."""
+    return link_chapter_marks(linked_thumbs_to_video_figures(drop_duplicate_video_thumbs(html)))
+
+
 def collect_video_figures(html: str) -> list[str]:
     """
     Find YouTube/Vimeo iframes in raw HTML and return replacement <figure> strings.

@@ -63,7 +63,7 @@
       <div class="flex flex-wrap items-center gap-x-2 gap-y-1 flex-1 min-w-0">
         {% set source_label = article.feed_title or (article.url | hostname) %}
         {% if source_label %}<span class="detail-meta-feed truncate">{{ source_label }}</span>{% endif %}
-        {% if article.author %}<span class="detail-meta-author-sep shrink-0">·</span><span class="detail-meta-author shrink-0">{{ article.author }}</span>{% endif %}
+        {% if article.author %}<span class="detail-meta-author-sep shrink-0">·</span><span class="detail-meta-author min-w-0 break-words">{{ article.author }}</span>{% endif %}
         {% include "app/partials/article_meta_date.html" %}
         {% if article.translated_title %}
         {#- Plain inline flow, not a flex row: a centred flex row lines the icon up by
@@ -239,7 +239,7 @@
 
     <div id="ai-context-area-{{ article.id }}">
       {% if article.ai_context %}
-      {{ ai_context(article.id, article.ai_context) }}
+      {{ ai_context(article.id, article.ai_context, article.ai_context_truncated) }}
       {% else %}
       <div id="ai-context-{{ article.id }}"></div>
       {% endif %}

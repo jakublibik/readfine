@@ -131,6 +131,54 @@ def _fetch_html(
         return None, msg, None, None
 
 
+_IMG_WITH_CLASS_RE = re.compile(
+    r"""<img\b[^>]*?\bclass\s*=\s*(?:"([^"]*)"|'([^']*)')[^>]*>""", re.IGNORECASE
+)
+_DISPLAY_UTILITIES = frozenset({
+    "block", "inline", "inline-block", "flex", "inline-flex", "grid", "inline-grid",
+    "table", "contents", "flow-root", "list-item",
+})
+
+
+def _is_dark_only(classes: list[str]) -> bool:
+    """True for Tailwind's "hidden, shown in dark mode" pattern and nothing wider.
+
+    ``hidden dark:block`` is invisible in the light theme. Any other display class
+    beside ``hidden`` (``md:block``, or a bare ``block``) means it shows somewhere in
+    the light theme too, so the element is not dark-only and stays.
+    """
+    if "hidden" not in classes:
+        return False
+    dark_display = False
+    for c in classes:
+        variants, _, utility = c.rpartition(":")
+        if utility not in _DISPLAY_UTILITIES:
+            continue
+        if "dark" in variants.split(":"):
+            dark_display = True
+        else:
+            return False
+    return dark_display
+
+
+def _drop_dark_only_images(html: str) -> str:
+    """Remove images a page shows only in its dark theme.
+
+    Sites built with Tailwind often ship a light and a dark variant of the same picture
+    (``dark:hidden`` on one, ``hidden dark:block`` on the other) and let CSS pick. The
+    extractor sees no CSS and keeps both, so the article showed the picture twice in a
+    row. The light variant is the one kept.
+    """
+    if "dark:" not in html:
+        return html
+
+    def repl(m: re.Match) -> str:
+        classes = (m.group(1) if m.group(1) is not None else m.group(2)).split()
+        return "" if _is_dark_only(classes) else m.group(0)
+
+    return _IMG_WITH_CLASS_RE.sub(repl, html)
+
+
 def _strip_pre_extraction_noise(html: str) -> str:
     """Remove page chrome that extractors mistake for the main content.
 
@@ -141,7 +189,10 @@ def _strip_pre_extraction_noise(html: str) -> str:
     runs. Dropping it before extraction lets the real post surface. We also drop
     `<noscript>` here: Tumblr posts carry a tracking-pixel `<noscript>` that
     readability keeps as escaped `<img>` text, which renders as garbage in the body.
+
+    Images meant only for the page's dark theme go too (see _drop_dark_only_images).
     """
+    html = _drop_dark_only_images(html)
     if "notecontainer" not in html and 'class="notes"' not in html:
         return html
     soup = BeautifulSoup(html, "html.parser")

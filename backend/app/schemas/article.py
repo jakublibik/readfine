@@ -163,6 +163,7 @@ class ArticleResponse(BaseModel):
     ai_summary: str | None = None
     ai_summary_truncated: bool = False
     ai_context: str | None = None
+    ai_context_truncated: bool = False
     # Both scorers' numbers, for the article's footer, which shows them side by side
     # (the list shows only one).
     ai_score: float | None = None

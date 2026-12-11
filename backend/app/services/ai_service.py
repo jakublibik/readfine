@@ -259,7 +259,7 @@ def provider_requires_key(provider: str | None) -> bool:
 
 # Input token cost in USD per 1M tokens.
 # !! Update manually when providers change pricing !!
-# Last updated: 2026-11-19
+# Last updated: 2026-12-11
 # Anthropic: https://www.anthropic.com/pricing
 # OpenAI:    https://openai.com/api/pricing
 # Gemini:    https://ai.google.dev/gemini-api/docs/pricing
@@ -291,6 +291,7 @@ _MODEL_INPUT_COST_PER_M: dict[str, float] = {
     # OpenAI
     "gpt-4o-mini": 0.15,
     "gpt-4o": 2.50,
+    "gpt-6.3-astra": 8.00,
     "gpt-6.2-astra": 8.00,
     "gpt-6.2-sol": 2.00,
     "gpt-6-astra": 10.00,
@@ -298,8 +299,7 @@ _MODEL_INPUT_COST_PER_M: dict[str, float] = {
     "gpt-6.1-terra": 1.00,
     "gpt-6-sol": 2.00,
     "gpt-6-luna": 0.10,
-    # Promotional price, ends 2026-11-30; OpenAI has not said what follows.
-    "gpt-5.6-sol": 4.00,
+    "gpt-5.6-sol": 5.00,
     "gpt-5.6-terra": 2.00,
     "gpt-5.6-luna": 0.20,
     "gpt-5.5": 5.00,
@@ -322,19 +322,20 @@ _MODEL_INPUT_COST_PER_M: dict[str, float] = {
     "o3-pro": 20.00,
     "o4-mini": 1.10,
     # Gemini
-    # Carbon and Argon are introductory through 2026-11-30 and double to $4 / $20
-    # on 2026-12-01.
-    "gemini-4-carbon": 2.00,
-    "gemini-4-argon": 2.00,
+    # Argon leaves AI Studio on 2026-12-15 and its API requests go to Carbon, at
+    # Carbon's (identical) price.
+    "gemini-4-carbon": 4.00,
+    "gemini-4-argon": 4.00,
     "gemini-4-neon": 3.00,
     "gemini-4-hydrogen": 1.50,
     "gemini-2.0-flash": 0.10,
     "gemini-2.0-flash-lite": 0.075,
     "gemini-1.5-flash": 0.075,
     "gemini-1.5-pro": 1.25,
-    # 2.5 Pro and 2.5 Flash are deprecated: from 2026-12-01 Google answers them
-    # with 3.8 Flash and 3.5 Flash-Lite, at those models' prices.
-    "gemini-2.5-pro": 1.25,
+    # 2.5 Pro and 2.5 Flash shut down on 2026-12-01 and Google answers them with
+    # 3.8 Flash and 3.5 Flash-Lite, at those models' prices. Usage from before
+    # then is priced the same way, which undercounts it.
+    "gemini-2.5-pro": 0.75,
     "gemini-2.5-flash": 0.30,
     "gemini-2.5-flash-lite": 0.10,
     # The current Flash models run at half price through 2026-12-31 and go to
@@ -380,6 +381,7 @@ _OUTPUT_COST_MULTIPLIER: dict[str, float] = {
     "claude-mythos-5-1": 5.00,
     "gpt-4o-mini": 4.00,
     "gpt-4o": 4.00,
+    "gpt-6.3-astra": 5.00,  # $8.00 in / $40.00 out
     "gpt-6.2-astra": 5.00,  # $8.00 in / $40.00 out
     "gpt-6.2-sol": 5.00,  # $2.00 in / $10.00 out
     "gpt-6-astra": 5.00,  # $10.00 in / $50.00 out
@@ -387,7 +389,7 @@ _OUTPUT_COST_MULTIPLIER: dict[str, float] = {
     "gpt-6.1-terra": 5.00,  # $1.00 in / $5.00 out
     "gpt-6-sol": 5.00,  # $2.00 in / $10.00 out
     "gpt-6-luna": 5.00,  # $0.10 in / $0.50 out
-    "gpt-5.6-sol": 5.00,  # $4.00 in / $20.00 out
+    "gpt-5.6-sol": 6.00,  # $5.00 in / $30.00 out
     "gpt-5.6-terra": 6.00,  # $2.00 in / $12.00 out
     "gpt-5.6-luna": 6.00,  # $0.20 in / $1.20 out
     "gpt-5.5": 6.00,  # $5.00 in / $30.00 out
@@ -409,16 +411,16 @@ _OUTPUT_COST_MULTIPLIER: dict[str, float] = {
     "o3": 4.00,  # $2.00 in / $8.00 out
     "o3-pro": 4.00,  # $20.00 in / $80.00 out
     "o4-mini": 4.00,  # $1.10 in / $4.40 out
-    "gemini-4-carbon": 5.00,  # $2.00 in / $10.00 out
-    "gemini-4-argon": 5.00,  # $2.00 in / $10.00 out
+    "gemini-4-carbon": 5.00,  # $4.00 in / $20.00 out
+    "gemini-4-argon": 5.00,  # $4.00 in / $20.00 out
     "gemini-4-neon": 5.00,  # $3.00 in / $15.00 out
     "gemini-4-hydrogen": 5.00,  # $1.50 in / $7.50 out
     "gemini-2.0-flash": 4.00,
     "gemini-2.0-flash-lite": 4.00,
     "gemini-1.5-flash": 4.00,
     "gemini-1.5-pro": 4.00,
-    "gemini-2.5-pro": 8.00,
-    "gemini-2.5-flash": 2.50 / 0.30,  # $0.30 in / $2.50 out
+    "gemini-2.5-pro": 5.00,  # routed to 3.8 Flash: $0.75 in / $3.75 out
+    "gemini-2.5-flash": 2.50 / 0.30,  # routed to 3.5 Flash-Lite: $0.30 in / $2.50 out
     "gemini-2.5-flash-lite": 4.00,  # $0.10 in / $0.40 out
     "gemini-3.8-flash": 5.00,  # $0.75 in / $3.75 out
     "gemini-3.7-flash": 5.00,  # $0.75 in / $3.75 out
@@ -1185,6 +1187,13 @@ _SUMMARY_MAX_TOKENS = 1500
 _SUMMARY_CHARS_PER_TOKEN = 16
 
 
+# Context is mostly the model's own background knowledge, not a compression of
+# the article, so its cap does not grow with the article. 500 used to be the cap
+# and cut off a structured answer in Czech (more tokens per word than English)
+# after about 300 words. Unused tokens are not billed, so the slack is free.
+_CONTEXT_MAX_TOKENS = 1500
+
+
 def _summary_token_budget(content: str) -> int:
     """Output-token cap for summarizing *content*."""
     return max(
@@ -1249,15 +1258,19 @@ async def get_article_context(
     base_prompt: str | None = None,
     focus: str | None = None,
     language: str | None = None,
-) -> tuple[str, int, int]:
+) -> Completion:
     """Generate background context and significance, in *language* when given (see
-    ``_language_rule``). Returns (text, input_tokens, output_tokens)."""
+    ``_language_rule``). Like a summary, a context cut off by the token cap is
+    stored but flagged through ``truncated``."""
     instruction = base_prompt or _DEFAULT_CONTEXT_PROMPT
     if focus:
         instruction += f"\n\nFocus on: {focus}"
     prompt = _article_prompt(content, instruction, language)
-    answer = await _complete(prompt, client, provider, model, max_tokens=500)
-    return answer.text, answer.input_tokens, answer.output_tokens
+    return await _complete(
+        prompt, client, provider, model,
+        max_tokens=_CONTEXT_MAX_TOKENS,
+        reasoning_headroom=_ANTHROPIC_REASONING_BUDGET,
+    )
 
 
 async def chat_with_article(

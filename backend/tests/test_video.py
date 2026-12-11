@@ -9,8 +9,12 @@ import pytest
 
 from app.utils.video import (
     description_paragraphs,
+    drop_duplicate_video_thumbs,
+    link_chapter_marks,
+    linked_thumbs_to_video_figures,
     rewrite_thumb_srcs,
     thumb_proxy_path,
+    tidy_feed_videos,
     video_body_from_feed,
     video_figure,
     video_target,
@@ -107,6 +111,121 @@ class TestRewriteThumbSrcs:
     @pytest.mark.parametrize("value", [None, ""])
     def test_passes_empty_through(self, value):
         assert rewrite_thumb_srcs(value) == value
+
+
+class TestDropDuplicateVideoThumbs:
+    """A feed that repeats a video's thumbnail as its own upload shows it once."""
+
+    # Bitcoin Magazine's video item as stored after nh3.
+    BM = (
+        '<div><a href="https://www.youtube.com/watch?v=BnPj356IW9c">'
+        '<img alt="Watch video" src="https://img.youtube.com/vi/BnPj356IW9c/hqdefault.jpg">'
+        '<span>▶</span></a></div><hr>'
+        '<p><a href="https://bitcoinmagazine.com">Bitcoin Magazine</a><br>\n'
+        '<img src="https://bitcoinmagazine.com/wp-content/uploads/2026/12/quantum-fix-BnPj356IW9c.jpg"><br>\n'
+        '<a href="https://bitcoinmagazine.com/videos/quantum-fix">Quantum Fix</a></p>'
+        '<p>Text<br>\n<img alt="x" src="https://s.w.org/images/core/emoji/1f449.png"> link</p>'
+    )
+
+    def test_drops_the_repeated_upload_and_the_loose_play_glyph(self):
+        out = drop_duplicate_video_thumbs(self.BM)
+        assert "wp-content" not in out
+        assert "▶" not in out
+        assert out.count("<img") == 2  # the YouTube thumbnail and the emoji
+        assert "img.youtube.com/vi/BnPj356IW9c" in out
+        assert "Bitcoin Magazine</a><br>\n<a href" in out
+
+    def test_keeps_a_different_video_and_ordinary_images(self):
+        html = (
+            '<img src="https://img.youtube.com/vi/BnPj356IW9c/hqdefault.jpg">'
+            '<img src="https://example.com/other-dQw4w9WgXcQ.jpg">'
+            '<img src="https://example.com/xBnPj356IW9c.jpg">'
+        )
+        assert drop_duplicate_video_thumbs(html) == html
+
+    def test_an_upload_before_the_thumbnail_is_kept(self):
+        # Only a later copy counts as the repeat.
+        html = (
+            '<img src="https://example.com/BnPj356IW9c.jpg">'
+            '<img src="https://img.youtube.com/vi/BnPj356IW9c/hqdefault.jpg">'
+        )
+        assert drop_duplicate_video_thumbs(html) == html
+
+    def test_a_play_glyph_with_text_is_kept(self):
+        html = '<img src="a.jpg"><span>▶ Play the episode</span>'
+        assert drop_duplicate_video_thumbs(html) == html
+
+    @pytest.mark.parametrize("value", [None, ""])
+    def test_passes_empty_through(self, value):
+        assert drop_duplicate_video_thumbs(value) == value
+
+
+class TestLinkedThumbsToVideoFigures:
+    """A feed's hand-made "thumbnail linking to YouTube" becomes our video figure."""
+
+    def test_converts_a_linked_thumbnail(self):
+        html = (
+            '<div><a href="https://www.youtube.com/watch?v=BnPj356IW9c" rel="noopener noreferrer">'
+            '<img alt="Watch video" src="https://img.youtube.com/vi/BnPj356IW9c/hqdefault.jpg"></a></div>'
+        )
+        assert linked_thumbs_to_video_figures(html) == (
+            f'<div>{video_figure("youtube", "BnPj356IW9c")}</div>'
+        )
+
+    def test_reads_an_escaped_href(self):
+        html = (
+            '<a href="https://www.youtube.com/watch?v=BnPj356IW9c&amp;t=30s">'
+            '<img src="https://i.ytimg.com/vi/BnPj356IW9c/maxresdefault.jpg"></a>'
+        )
+        assert linked_thumbs_to_video_figures(html) == video_figure("youtube", "BnPj356IW9c")
+
+    @pytest.mark.parametrize("html", [
+        # The image is some other video's thumbnail.
+        '<a href="https://www.youtube.com/watch?v=BnPj356IW9c">'
+        '<img src="https://img.youtube.com/vi/dQw4w9WgXcQ/hqdefault.jpg"></a>',
+        # An ordinary picture linking to YouTube.
+        '<a href="https://www.youtube.com/watch?v=BnPj356IW9c">'
+        '<img src="https://example.com/banner.jpg"></a>',
+        # A channel, not a video.
+        '<a href="https://www.youtube.com/@SomeChannel">'
+        '<img src="https://img.youtube.com/vi/BnPj356IW9c/hqdefault.jpg"></a>',
+        # The link holds text besides the image.
+        '<a href="https://www.youtube.com/watch?v=BnPj356IW9c">'
+        '<img src="https://img.youtube.com/vi/BnPj356IW9c/hqdefault.jpg"> Watch</a>',
+    ])
+    def test_leaves_anything_else_alone(self, html):
+        assert linked_thumbs_to_video_figures(html) == html
+
+    def test_tidy_links_chapters_of_the_video_above(self):
+        html = (
+            '<a href="https://www.youtube.com/watch?v=BnPj356IW9c">'
+            '<img src="https://img.youtube.com/vi/BnPj356IW9c/hqdefault.jpg"></a>'
+            '<p>Chapters:<br>'
+            '<a href="https://www.youtube.com/watch?v=BnPj356IW9c&amp;t=0s" rel="noopener noreferrer">0:00</a> Intro<br>'
+            '<a href="https://www.youtube.com/watch?v=BnPj356IW9c&amp;t=1m30s">1:30</a> Next<br>'
+            '<a href="https://www.youtube.com/watch?v=dQw4w9WgXcQ&amp;t=10s">other video</a><br>'
+            '<a href="https://www.youtube.com/watch?v=BnPj356IW9c">no time</a></p>'
+        )
+        out = tidy_feed_videos(html)
+        assert ('<a href="https://www.youtube.com/watch?v=BnPj356IW9c&amp;t=0s" '
+                'rel="noopener noreferrer" data-seek="0">0:00</a>') in out
+        assert 't=1m30s" data-seek="90">' in out
+        assert 't=10s">other video' in out
+        assert 'BnPj356IW9c">no time' in out
+
+    def test_tidy_is_idempotent(self):
+        once = tidy_feed_videos(TestDropDuplicateVideoThumbs.BM)
+        assert tidy_feed_videos(once) == once
+
+    def test_chapters_without_a_video_above_are_left_alone(self):
+        html = '<a href="https://www.youtube.com/watch?v=BnPj356IW9c&amp;t=59s">0:59</a>'
+        assert link_chapter_marks(html) == html
+
+    def test_tidy_handles_the_bitcoin_magazine_item(self):
+        out = tidy_feed_videos(TestDropDuplicateVideoThumbs.BM)
+        assert out.startswith(f'<div>{video_figure("youtube", "BnPj356IW9c")}</div><hr>')
+        assert "wp-content" not in out
+        assert "img.youtube.com" not in out
 
 
 class TestYoutubeFullDescription:

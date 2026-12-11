@@ -15,6 +15,7 @@ from app.fetcher.failure import (
 from app.fetcher.rss import (
     FETCH_ERROR_DISABLE_THRESHOLD,
     _clamp_published_at,
+    _clean_entry_content,
     _extract_content,
     _latest_published,
     _normalize_guid,
@@ -824,6 +825,20 @@ class TestExtractContent:
         content, source = _extract_content(entry)
         assert content == "second"
         assert source == "feed_full"
+
+
+class TestCleanEntryContent:
+    def test_video_figure_keeps_our_proxy_path(self):
+        # The figure is built after relative links are resolved, so its thumbnail
+        # stays on our proxy instead of pointing at the feed's own site.
+        html = (
+            '<a href="https://www.youtube.com/watch?v=BnPj356IW9c">'
+            '<img src="https://img.youtube.com/vi/BnPj356IW9c/hqdefault.jpg"></a>'
+            '<p><img src="/uploads/photo.jpg"></p>'
+        )
+        out = _clean_entry_content(html, "https://bitcoinmagazine.com/videos/x")
+        assert 'src="/img/video-thumb/youtube/BnPj356IW9c"' in out
+        assert 'src="https://bitcoinmagazine.com/uploads/photo.jpg"' in out
 
 
 # ── _latest_published ─────────────────────────────────────────────────────────
