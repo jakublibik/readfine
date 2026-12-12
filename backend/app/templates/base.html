@@ -293,6 +293,12 @@
         border-top: 1px solid #e5e7eb;
         padding: 0 calc(0.75rem + var(--sar)) var(--sab) calc(0.75rem + var(--sal));
       }
+      /* The quicklink's text changes (All / Labels / Starred). An invisible, zero-height
+         copy of the longest one keeps the width fixed, so refresh beside it stays put. */
+      #mobile-bottom-quicklink::after {
+        content: "Starred \2192"; display: block; height: 0;
+        overflow: hidden; visibility: hidden;
+      }
       /* The one-off notices (main.html) sit above the bar, not over its buttons. */
       html[data-bucket="small"][data-sidebar-mode="hideable-up"] .app-notices {
         bottom: calc(var(--mobile-bar-h) + var(--sab) + 0.5rem);

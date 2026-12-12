@@ -176,8 +176,9 @@
             d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
     </svg>
   </button>
+  {#- As wide as its longest text (base.html), so the refresh button beside it stays put. -#}
   <button id="mobile-bottom-quicklink" type="button"
-          class="flex-shrink-0 text-xs leading-none text-blue-500 hover:text-blue-700 bg-transparent border-0 p-0 cursor-pointer whitespace-nowrap">{{ 'Labels' if has_labeled else 'All' }} →</button>
+          class="flex-shrink-0 text-right text-xs leading-none text-blue-500 hover:text-blue-700 bg-transparent border-0 p-0 cursor-pointer whitespace-nowrap">{{ 'Labels' if has_labeled else 'All' }} →</button>
 </div>
 
 <!-- Mobile title bar (hideable mode, small bucket only) -->
