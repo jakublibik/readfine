@@ -171,6 +171,17 @@
       #inline-article-detail-content .detail-meta-date-sep,
       #inline-article-detail-content .detail-meta-date { display: none; }
       #inline-article-detail-content .flex:not(:has(.detail-meta-author)) .detail-meta-readtime-sep { display: none; }
+      /* "Skip to end" under the AI blocks: only inline, where the next article follows
+         the bar, and only once there is a finished summary or context (.ai-text). */
+      .skip-to-end { display: none; }
+      /* The margins here, not as classes: they replace space-y-3 above and eat into the
+         wrapper's mb-5, so the button keeps its padding as a tap target without the
+         gap around it growing. Negative on both sides because the paragraphs around it
+         bring their own 1em (.prose p). Font size likewise, past #article-list .text-xs. */
+      #inline-article-detail-content div:has(> .skip-to-end):has(.ai-text) > .skip-to-end {
+        display: flex; margin-top: -0.75rem; margin-bottom: -1.5rem;
+      }
+      #inline-article-detail-content .skip-to-end button { font-size: 0.6875rem; }
 
       /* ── Reading typography ── */
       html[data-font-size="sm"] .reading-area .prose, html[data-font-size="sm"] .reading-area .ai-text { font-size: 0.875rem; }

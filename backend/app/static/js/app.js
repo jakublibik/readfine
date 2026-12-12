@@ -726,6 +726,21 @@ function scrollListRowToTop(row, behavior) {
   list.scrollTo({ top: Math.max(0, target), behavior: behavior || 'instant' });
 }
 
+// "Skip to end" under the AI summary (inline only, see base.html): scroll the list so
+// the article's action bar sits a third of the way up from the bottom, with the star
+// in reach and the next article's row showing below it.
+document.addEventListener('click', function (e) {
+  var btn = e.target.closest('[data-skip-to-end]');
+  if (!btn) return;
+  var shell = btn.closest('#inline-article-detail-content');
+  var list = document.getElementById('article-list');
+  var bar = shell && shell.querySelector('.article-bottom-bar');
+  if (!list || !bar) return;
+  var box = list.getBoundingClientRect();
+  var target = list.scrollTop + bar.getBoundingClientRect().top - (box.top + box.height * 2 / 3);
+  list.scrollTo({ top: Math.max(0, target), behavior: 'smooth' });
+});
+
 // An article was added to Saved. The list is ordered by publication date, so the row
 // rarely lands on top — a video from a feed you follow carries the date it was
 // published and can sit far down. Bring it into view and flash it, so saving doesn't
