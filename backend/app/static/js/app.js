@@ -4095,51 +4095,6 @@ document.body.addEventListener('htmx:confirm', function (e) {
     if (id === 'article-detail' || id === 'inline-article-detail-content' || (id && id.startsWith('article-content-'))) _syncBottomBar();
   });
 
-  // Bottom bar: show on scroll-up, hide on scroll-down / at top
-  (function () {
-    var lastScrollTop = 0;
-    var ticking = false;
-
-    function updateBottomBar(scrollTop, list) {
-      var bar = document.getElementById('mobile-bottom-bar');
-      if (!bar) return;
-      var atBottom = list && (scrollTop + list.clientHeight >= list.scrollHeight - 10);
-      if (atBottom || scrollTop < lastScrollTop) {
-        bar.classList.add('bottom-bar-visible');
-      } else if (scrollTop > lastScrollTop) {
-        bar.classList.remove('bottom-bar-visible');
-      }
-      lastScrollTop = scrollTop;
-    }
-
-    function attachScrollListener() {
-      var list = document.getElementById('article-list');
-      if (!list || list._bottomBarBound) return;
-      list._bottomBarBound = true;
-      list.addEventListener('scroll', function () {
-        if (ticking) return;
-        ticking = true;
-        requestAnimationFrame(function () {
-          updateBottomBar(list.scrollTop, list);
-          ticking = false;
-        });
-      }, { passive: true });
-    }
-
-    document.addEventListener('DOMContentLoaded', attachScrollListener);
-    document.body.addEventListener('htmx:afterSettle', function (e) {
-      if (e.detail.target.id === 'article-list') attachScrollListener();
-    });
-
-    // Reset bar when article list navigates to a new feed
-    document.body.addEventListener('htmx:beforeSwap', function (e) {
-      if (e.detail.target.id !== 'article-list') return;
-      lastScrollTop = 0;
-      var bar = document.getElementById('mobile-bottom-bar');
-      if (bar) bar.classList.remove('bottom-bar-visible');
-    });
-  })();
-
   // Preferences page: sync small-bucket selects with localStorage
   var prefPairs = [
     { id: 'sidebar-mode-small', key: 'sidebar_mode_small', def: 'hideable-up' },
