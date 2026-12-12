@@ -412,6 +412,8 @@ function _hideDuplicateH1In(container) {
   for (var i = 0; i < headings.length && i < 3; i += 1) {
     if (articleHeadingMatchesTitle(headings[i].textContent, articleEl.dataset.title || '')) {
       headings[i].style.display = 'none';
+      // Lets base.html drop the top margin of whatever now opens the body.
+      headings[i].setAttribute('data-dup-title', '');
       break;
     }
   }

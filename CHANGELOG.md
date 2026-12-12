@@ -36,6 +36,7 @@ The app shows this file at `/changelog`, with the `### Upgrade notes` sections f
 - The estimated cost shown before a **Catch me up** run was about 2.5 times too low. It now matches what recent runs actually cost.
 - Full text from some sites (Cointelegraph's newsletter boxes, for example) showed the same picture twice in a row, once in a lighter and once in a darker version. The page shows one of them depending on its theme, and Readfine now keeps only the light one. This applies to newly fetched articles.
 - An article with a long list of authors pushed the line under its title past the edge of the screen, and on a phone the whole article then scrolled sideways. The authors now wrap onto more lines.
+- Article text started with an empty line above its first paragraph. It now starts right away.
 - In the dark theme, some gray links and buttons (in feed settings, filters and the welcome steps, among others) turned dark on hover and almost disappeared. They now get lighter, like the rest.
 - The privacy policy said the service sets a single cookie. It sets two (the session and a security token against cross-site request forgery), and the policy now says so, along with display preferences kept in the browser's local storage.
 

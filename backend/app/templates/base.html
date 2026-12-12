@@ -176,10 +176,10 @@
       .skip-to-end { display: none; }
       /* The margins here, not as classes: they replace space-y-3 above and eat into the
          wrapper's mb-5, so the button keeps its padding as a tap target without the
-         gap around it growing. Negative on both sides because the paragraphs around it
-         bring their own 1em (.prose p). Font size likewise, past #article-list .text-xs. */
+         gap around it growing. The top one deeper, as the summary's last paragraph brings
+         its own 1em (.prose p). Font size likewise, past #article-list .text-xs. */
       #inline-article-detail-content div:has(> .skip-to-end):has(.ai-text) > .skip-to-end {
-        display: flex; margin-top: -0.75rem; margin-bottom: -1.5rem;
+        display: flex; margin-top: -0.75rem; margin-bottom: -0.75rem;
       }
       #inline-article-detail-content .skip-to-end button { font-size: 0.6875rem; }
 
@@ -191,6 +191,13 @@
       .prose p { margin-top: 1em; margin-bottom: 1em; }
       .prose img { margin-top: 1em; margin-bottom: 1em; }
       .prose a:has(> img) { display: inline-block; }
+      /* The rules above outrank typography's own "no top margin on the first child",
+         so the article body opened with an empty line. One level down too, since
+         extracted bodies often come wrapped in a <div>, and past a hidden duplicate
+         title (hideDuplicateH1). */
+      .article-body > :first-child,
+      .article-body > :first-child > :first-child,
+      .article-body > [data-dup-title]:first-child + * { margin-top: 0; }
 
       /* ── Mobile (small bucket) ── */
       html[data-bucket="small"] { font-size: 106.25%; }
