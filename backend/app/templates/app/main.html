@@ -323,7 +323,7 @@
 {% endmacro %}
 {% if feeds_resumed or scores_pending %}
 {# Closed by the delegated handler in app.js. #}
-<div class="fixed bottom-4 inset-x-3 mx-auto max-w-lg z-50 flex flex-col gap-2">
+<div class="app-notices fixed bottom-4 inset-x-3 mx-auto max-w-lg z-50 flex flex-col gap-2">
   {% if feeds_resumed %}
   {# Shown once, on the first full load after a dormant account comes back
      (services/dormancy_service.py). #}

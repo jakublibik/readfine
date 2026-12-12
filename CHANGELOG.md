@@ -19,10 +19,12 @@ The app shows this file at `/changelog`, with the `### Upgrade notes` sections f
 ### Added
 
 - Headlines of feeds in other languages can be translated by your AI model. Pick a language in **Settings → AI**, then tick **Translate titles** in a feed's settings, which also shows what a month of its headlines would cost. New headlines are translated as they arrive and the latest 100 unread ones right away. A small mark in the list shows the original on hover, and **Show original** in the article switches back. AI summaries and context for these feeds are written in your language too, and automatic summaries of starred articles need only 500 characters. Filters match the translated headline as well as the original, and the basic relevance score uses the translation, so a filter or term in your language works on these feeds. The article text stays in the original, and so does search.
+- When articles open inside the list (the 2-panel layout, and on a phone), a small **Skip to end** link sits under the AI summary and context. It scrolls past the article text to the bar with the star, with the next article showing below it.
 - **Admin → Users** can show only active accounts: verified, enabled, not dormant, and with a feed or active in the last 7 days. Signups that never added a feed drop out of the list. The page remembers the choice until you sign out.
 
 ### Changed
 
+- On a phone, the bar at the bottom of the article list (feeds, chat, refresh and the **Labels**/**All** link) now stays in place instead of showing up only when you scroll back up.
 - A YouTube video that a feed embeds as a linked thumbnail (Bitcoin Magazine's video posts, for example) now plays right in the article, like videos from YouTube feeds. Its chapter links seek the player instead of opening YouTube, and a second copy of the same thumbnail is left out. This applies to newly fetched articles.
 - The AI cost table knows the newest models (Claude Fable 5.2, GPT-6.2 and GPT-6.3, the Gemini 4 family, among others) and their current prices. A model it doesn't know is estimated at the price of the current generation instead of an older one.
 
@@ -35,6 +37,7 @@ The app shows this file at `/changelog`, with the `### Upgrade notes` sections f
 - The estimated cost shown before a **Catch me up** run was about 2.5 times too low. It now matches what recent runs actually cost.
 - Full text from some sites (Cointelegraph's newsletter boxes, for example) showed the same picture twice in a row, once in a lighter and once in a darker version. The page shows one of them depending on its theme, and Readfine now keeps only the light one. This applies to newly fetched articles.
 - An article with a long list of authors pushed the line under its title past the edge of the screen, and on a phone the whole article then scrolled sideways. The authors now wrap onto more lines.
+- Article text started with an empty line above its first paragraph. It now starts right away.
 - In the dark theme, some gray links and buttons (in feed settings, filters and the welcome steps, among others) turned dark on hover and almost disappeared. They now get lighter, like the rest.
 - The privacy policy said the service sets a single cookie. It sets two (the session and a security token against cross-site request forgery), and the policy now says so, along with display preferences kept in the browser's local storage.
 

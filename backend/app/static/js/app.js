@@ -412,6 +412,8 @@ function _hideDuplicateH1In(container) {
   for (var i = 0; i < headings.length && i < 3; i += 1) {
     if (articleHeadingMatchesTitle(headings[i].textContent, articleEl.dataset.title || '')) {
       headings[i].style.display = 'none';
+      // Lets base.html drop the top margin of whatever now opens the body.
+      headings[i].setAttribute('data-dup-title', '');
       break;
     }
   }
@@ -725,6 +727,21 @@ function scrollListRowToTop(row, behavior) {
     - list.getBoundingClientRect().top - listStickyOffset();
   list.scrollTo({ top: Math.max(0, target), behavior: behavior || 'instant' });
 }
+
+// "Skip to end" under the AI summary (inline only, see base.html): scroll the list so
+// the article's action bar sits a third of the way up from the bottom, with the star
+// in reach and the next article's row showing below it.
+document.addEventListener('click', function (e) {
+  var btn = e.target.closest('[data-skip-to-end]');
+  if (!btn) return;
+  var shell = btn.closest('#inline-article-detail-content');
+  var list = document.getElementById('article-list');
+  var bar = shell && shell.querySelector('.article-bottom-bar');
+  if (!list || !bar) return;
+  var box = list.getBoundingClientRect();
+  var target = list.scrollTop + bar.getBoundingClientRect().top - (box.top + box.height * 2 / 3);
+  list.scrollTo({ top: Math.max(0, target), behavior: 'smooth' });
+});
 
 // An article was added to Saved. The list is ordered by publication date, so the row
 // rarely lands on top — a video from a feed you follow carries the date it was
@@ -4077,51 +4094,6 @@ document.body.addEventListener('htmx:confirm', function (e) {
     var id = e.detail.target.id;
     if (id === 'article-detail' || id === 'inline-article-detail-content' || (id && id.startsWith('article-content-'))) _syncBottomBar();
   });
-
-  // Bottom bar: show on scroll-up, hide on scroll-down / at top
-  (function () {
-    var lastScrollTop = 0;
-    var ticking = false;
-
-    function updateBottomBar(scrollTop, list) {
-      var bar = document.getElementById('mobile-bottom-bar');
-      if (!bar) return;
-      var atBottom = list && (scrollTop + list.clientHeight >= list.scrollHeight - 10);
-      if (atBottom || scrollTop < lastScrollTop) {
-        bar.classList.add('bottom-bar-visible');
-      } else if (scrollTop > lastScrollTop) {
-        bar.classList.remove('bottom-bar-visible');
-      }
-      lastScrollTop = scrollTop;
-    }
-
-    function attachScrollListener() {
-      var list = document.getElementById('article-list');
-      if (!list || list._bottomBarBound) return;
-      list._bottomBarBound = true;
-      list.addEventListener('scroll', function () {
-        if (ticking) return;
-        ticking = true;
-        requestAnimationFrame(function () {
-          updateBottomBar(list.scrollTop, list);
-          ticking = false;
-        });
-      }, { passive: true });
-    }
-
-    document.addEventListener('DOMContentLoaded', attachScrollListener);
-    document.body.addEventListener('htmx:afterSettle', function (e) {
-      if (e.detail.target.id === 'article-list') attachScrollListener();
-    });
-
-    // Reset bar when article list navigates to a new feed
-    document.body.addEventListener('htmx:beforeSwap', function (e) {
-      if (e.detail.target.id !== 'article-list') return;
-      lastScrollTop = 0;
-      var bar = document.getElementById('mobile-bottom-bar');
-      if (bar) bar.classList.remove('bottom-bar-visible');
-    });
-  })();
 
   // Preferences page: sync small-bucket selects with localStorage
   var prefPairs = [
