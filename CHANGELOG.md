@@ -12,6 +12,8 @@ The app shows this file at `/changelog`, with the `### Upgrade notes` sections f
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-13
+
 ### Upgrade notes
 
 - The privacy policy text changed (see Fixed). To move its "Last updated" date, save the legal details in **Admin → Settings** again.
