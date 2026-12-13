@@ -12,6 +12,8 @@ The app shows this file at `/changelog`, with the `### Upgrade notes` sections f
 
 ## [Unreleased]
 
+## [0.23.0] - 2026-12-13
+
 ### Upgrade notes
 
 - The privacy policy text changed (see Fixed). To move its "Last updated" date, save the legal details in **Admin → Settings** again.
@@ -24,7 +26,7 @@ The app shows this file at `/changelog`, with the `### Upgrade notes` sections f
 
 ### Changed
 
-- On a phone, the bar at the bottom of the article list (feeds, chat, refresh and the **Labels**/**All** link) now stays in place instead of showing up only when you scroll back up.
+- On a phone, the bar at the bottom of the article list (feeds, chat, refresh and the **Labels**/**All** link) now stays in place instead of showing up only when you scroll back up. Its refresh button no longer shifts when the link switches between **Labels**, **Starred** and **All**.
 - A YouTube video that a feed embeds as a linked thumbnail (Bitcoin Magazine's video posts, for example) now plays right in the article, like videos from YouTube feeds. Its chapter links seek the player instead of opening YouTube, and a second copy of the same thumbnail is left out. This applies to newly fetched articles.
 - The AI cost table knows the newest models (Claude Fable 5.2, GPT-6.2 and GPT-6.3, the Gemini 4 family, among others) and their current prices. A model it doesn't know is estimated at the price of the current generation instead of an older one.
 
