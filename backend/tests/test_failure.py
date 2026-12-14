@@ -22,6 +22,7 @@ from app.fetcher.failure import (
     block_backoff,
     classify,
     clear_failure_state,
+    failure_reason,
     failure_values,
     has_failure_trail,
     is_source_error,
@@ -122,6 +123,20 @@ class TestLogFailureMessage:
         # user_failure_message has flattened the user's side of it.
         msg = log_failure_message(RuntimeError("column user_settings.x does not exist"), FEED_URL)
         assert msg == "column user_settings.x does not exist"
+
+
+class TestFailureReason:
+    """The fetcher's ERROR log line names the feed itself, so the reason carries no address."""
+
+    def test_http_error_is_status_and_reason_without_the_pinned_ip(self):
+        exc = _http_error(403, url="https://93.184.216.34/feed.xml")
+        assert failure_reason(exc, FEED_URL) == "HTTP 403 Forbidden"
+
+    def test_other_failure_keeps_its_text_minus_secrets(self):
+        url = "https://example.com/feed.xml?api_key=secret"
+        assert failure_reason(ValueError(f"Redirect blocked: {url}"), url) == (
+            "Redirect blocked: https://example.com/feed.xml?<redacted>"
+        )
 
 
 class TestIsSourceError:

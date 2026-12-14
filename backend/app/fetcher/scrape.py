@@ -29,6 +29,7 @@ from app.fetcher.rss import _dedup_cross_feed
 # FETCH_ERROR_DISABLE_THRESHOLD is re-exported for symmetry with rss.py.
 from app.fetcher.failure import (  # noqa: F401
     FETCH_ERROR_DISABLE_THRESHOLD,
+    failure_reason,
     mark_fetch_success,
     record_fetch_failure,
 )
@@ -265,7 +266,10 @@ async def fetch_scrape_feed(
 
     except Exception as exc:
         await db.rollback()
-        logger.error("Error scraping feed %d (%s): %s", feed_id, redact_url(feed_url), exc)
+        logger.error(
+            "Error scraping feed %d (%s): %s",
+            feed_id, redact_url(feed_url), failure_reason(exc, feed_url),
+        )
         await record_fetch_failure(
             db, exc, feed_id=feed_id, feed_url=feed_url, feed_block_count=block_count
         )
