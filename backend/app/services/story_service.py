@@ -9,7 +9,7 @@ other article read path, and nothing outside this module should query members it
 """
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import func, select, update
+from sqlalchemy import and_, func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
@@ -297,16 +297,24 @@ async def _suppressed_against(
     return best
 
 
-def row_count(collapsing: bool = True):
+def row_count(collapsing: bool = True, where=None):
     """SQL count of rows as a collapsing view draws them, for the badge above it.
 
     ``collapsing=False`` gives a plain count of articles, which is what a reader with
     the feature off must see: their list folds nothing, so a badge that counted stories
     would stand above a list with more rows in it than the number says.
 
-    One per story, one per article that has none: ``coalesce(story_id, -id)`` keys a
-    grouped article by its story and an ungrouped one by itself, and ids being positive
-    is what keeps the two halves from ever colliding.
+    One per story, one per article that has none. Written as two aggregates, a plain
+    count of the ungrouped articles plus a distinct count of the stories, so only the
+    few articles that have a story (2 to 6 % in production) get sorted for the distinct.
+    The single ``count(distinct coalesce(story_id, -id))`` it replaced gives the same
+    number but sorted every row, which on a reader with 169k articles spilled to disk
+    (110 against 80 ms per query). The plain count relies on the query joining each
+    article at most once, which every caller does: the subscription and state joins
+    are unique per reader, labels go through ANY or EXISTS.
+
+    ``where`` restricts the count the way ``.filter()`` would on a single aggregate,
+    which the sum of two can't take, so a grouped query can ask several counts at once.
 
     Always scoped to the view it labels, never summed across views. A story runs across
     feeds, so two of its articles in two feeds of one folder are two rows in each feed's
@@ -314,15 +322,18 @@ def row_count(collapsing: bool = True):
     would therefore say something no list ever shows. The per-feed counters stay a plain
     count of articles for the same reason: a feed's own list does not collapse.
 
-    Measured at 33 ms against 30 ms for the plain count over 15k unread articles, so the
-    distinct is not what makes a badge expensive.
-
     Also counts a digest, where it is the SQL twin of ``catchup_service.fold_stories``:
     the estimate above the form is this, the prompt is that, and they have to agree.
     """
+    def _only(cond):
+        return cond if where is None else and_(where, cond)
+
     if not collapsing:
-        return func.count()
-    return func.count(func.distinct(func.coalesce(Article.story_id, -Article.id)))
+        return func.count() if where is None else func.count().filter(where)
+    return (
+        func.count().filter(_only(Article.story_id.is_(None)))
+        + func.count(func.distinct(Article.story_id)).filter(_only(Article.story_id.is_not(None)))
+    )
 
 
 def collapses_stories(

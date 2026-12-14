@@ -12,6 +12,10 @@ The app shows this file at `/changelog`, with the `### Upgrade notes` sections f
 
 ## [Unreleased]
 
+### Changed
+
+- The unread and total counts in the sidebar load about three times faster on accounts with many articles, and the count above an article list about twice as fast. The sidebar refreshes them after every article you open.
+
 ## [0.23.0] - 2026-12-13
 
 ### Upgrade notes
