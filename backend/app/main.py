@@ -80,7 +80,10 @@ async def lifespan(app: FastAPI):
     sched = create_scheduler()
     sched.start()
 
-    yield
+    # The SDK's task group for /mcp. It belongs to the server built in create_app,
+    # since run() works once per instance; a mounted app's lifespan would not start.
+    async with app.state.mcp_server.session_manager.run():
+        yield
 
     # Shutdown
     sched.shutdown(wait=True)
@@ -126,6 +129,8 @@ def create_app() -> FastAPI:
         # API uses Bearer tokens; auth forms are exempt (no session yet, or low-risk logout)
         exempt_urls=[
             re.compile(r"^/api/"),
+            # Bearer token, like the API.
+            re.compile(r"^/mcp(/|$)"),
             re.compile(r"^/login$"),
             re.compile(r"^/logout$"),
             re.compile(r"^/register$"),
@@ -219,6 +224,14 @@ def create_app() -> FastAPI:
 
     # Static files
     app.mount("/static", StaticFiles(directory="app/static"), name="static")
+
+    # MCP. An exact route, not a mount: a mount would serve it at /mcp/mcp. Built
+    # here rather than at import, because tests build the app more than once.
+    from starlette.routing import Route
+    from app.mcp.server import McpEndpoint, build_server
+    app.state.mcp_server = build_server()
+    app.router.routes.append(
+        Route("/mcp", endpoint=McpEndpoint(app.state.mcp_server), include_in_schema=False))
 
     # Routers
     from app.routers.web.auth import router as web_auth_router
