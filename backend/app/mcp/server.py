@@ -1,118 +1,140 @@
-"""The MCP server and the ASGI endpoint that sits in front of it.
-
-Spike (step 0 of the MCP plan): one tool, `whoami`, behind provisional auth. The
-real wrapper (access switch, Origin check, scopes, rate limit) comes in step 2.
-"""
-from contextvars import ContextVar
-from dataclasses import dataclass
+"""The MCP server and the ASGI endpoint in front of it (POST /mcp)."""
+from urllib.parse import urlsplit
 
 from mcp.server.mcpserver import MCPServer
-from pydantic import BaseModel
 from mcp.server.transport_security import TransportSecuritySettings
+from pydantic import BaseModel
 from sqlalchemy import select
 from starlette.responses import JSONResponse
 from starlette.types import Receive, Scope, Send
 
 import app.database as db
-from app.auth.security import hash_token
-from app.models.auth import ApiToken
+from app.auth.dependencies import lookup_api_token, record_token_use
+from app.auth.scopes import SCOPE_MCP_READ, SCOPE_MCP_WRITE, mcp_allowed_for
+from app.config import settings
+from app.mcp.context import (
+    McpPrincipal, current_principal, logged_tool, mcp_session, principal,
+)
+from app.mcp.ratelimit import SlidingWindowLimiter
+from app.models.settings import AppSettings
 from app.models.user import User
-
-
-@dataclass(frozen=True)
-class McpPrincipal:
-    user_id: int
-    email: str
-    display_name: str
-    role: str
-
-
-# Set by the endpoint for the duration of one request, read by the tools. The user
-# always comes from the token, never from a tool argument.
-current_principal: ContextVar[McpPrincipal | None] = ContextVar(
-    "mcp_current_principal", default=None)
-
-
-def _principal() -> McpPrincipal:
-    principal = current_principal.get()
-    if principal is None:  # the endpoint never calls the SDK without one
-        raise RuntimeError("MCP tool called without an authenticated principal")
-    return principal
 
 
 class WhoAmI(BaseModel):
     user_id: int
-    email: str
     display_name: str
     role: str
+    can_mark_read: bool
 
 
 def build_server() -> MCPServer:
     server = MCPServer(name="Readfine")
 
-    @server.tool(description="Return the Readfine account this MCP connection acts as.")
-    def whoami() -> WhoAmI:
-        # A model, not a dict: the SDK then publishes an output schema and returns
-        # structuredContent alongside the text.
-        p = _principal()
-        return WhoAmI(user_id=p.user_id, email=p.email,
-                      display_name=p.display_name, role=p.role)
+    @server.tool(
+        description="Return the Readfine account this connection acts for, and whether "
+                    "its token may mark articles read.",
+        annotations={"readOnlyHint": True},
+    )
+    @logged_tool
+    async def whoami() -> WhoAmI:
+        p = principal()
+        async with mcp_session() as session:
+            user = await session.get(User, p.user_id)
+        return WhoAmI(user_id=p.user_id, display_name=user.display_name, role=p.role,
+                      can_mark_read=SCOPE_MCP_WRITE in p.scopes)
 
     return server
 
 
+async def load_mcp_access(session) -> str:
+    # One cheap row per request; the switch takes effect at once, with no cache to clear.
+    return await session.scalar(
+        select(AppSettings.mcp_access).where(AppSettings.id == 1)) or "off"
+
+
+def _json(status: int, message: str, headers: dict | None = None) -> JSONResponse:
+    return JSONResponse({"error": message}, status_code=status, headers=headers)
+
+
+def _origin_allowed(origin: str) -> bool:
+    """An Origin header means a browser sent the request. Only our own hosts may:
+    a page elsewhere must not drive a user's MCP client against us. '*' in
+    ALLOWED_HOSTS does not count, it would let every site in."""
+    host = urlsplit(origin).hostname
+    return bool(host) and host in {h for h in settings.allowed_hosts if h != "*"}
+
+
 class McpEndpoint:
-    """ASGI endpoint for POST /mcp: authenticates, then hands the request to the SDK.
+    """ASGI endpoint for /mcp: checks the request, then hands it to the SDK.
 
     Answers errors itself as JSON instead of raising HTTPException: the app's
-    handler would turn a 401 outside /api/ into a redirect to /login.
+    handler would turn a 401 outside /api/ into a redirect to /login and a 404 into
+    the HTML page. The order of the checks matters, see __call__.
     """
 
-    def __init__(self, server: MCPServer):
-        # stateless + JSON: no session state to keep in one process, no SSE streams.
-        # The SDK's own Host/Origin protection only lets localhost through; Host is
-        # checked by TrustedHostMiddleware (and Origin by this wrapper, from step 2).
+    def __init__(self, server: MCPServer, limiter: SlidingWindowLimiter | None = None):
+        # Stateless + JSON: no session state to keep in one process, no SSE streams.
+        # The SDK's own Host/Origin protection only lets localhost through. Host is
+        # checked by TrustedHostMiddleware and Origin here.
         self._sdk_app = server.streamable_http_app(
             stateless_http=True,
             json_response=True,
             transport_security=TransportSecuritySettings(
                 enable_dns_rebinding_protection=False),
         )
+        self.limiter = limiter or SlidingWindowLimiter(settings.mcp_rate_limit_per_minute)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["method"] != "POST":
-            # A GET would open a server-sent event stream that never ends.
-            await JSONResponse({"error": "Method not allowed"}, status_code=405,
-                               headers={"Allow": "POST"})(scope, receive, send)
+        response, found = await self._check(scope)
+        if response is not None:
+            await response(scope, receive, send)
             return
-
-        principal = await self._authenticate(scope)
-        if principal is None:
-            await JSONResponse({"error": "Not authenticated"}, status_code=401,
-                               headers={"WWW-Authenticate": "Bearer"})(scope, receive, send)
-            return
-
-        token = current_principal.set(principal)
+        api_token, user = found
+        p = McpPrincipal(user_id=user.id, role=user.role, token_id=api_token.id,
+                         scopes=frozenset(api_token.scopes))
+        token = current_principal.set(p)
         try:
             await self._sdk_app(scope, receive, send)
         finally:
             current_principal.reset(token)
 
-    async def _authenticate(self, scope: Scope) -> McpPrincipal | None:
-        # Provisional (spike): any live API token. Scopes and the usage write come in
-        # steps 1 and 2.
-        auth = dict(scope["headers"]).get(b"authorization", b"").decode("latin-1")
-        scheme, _, credential = auth.partition(" ")
-        if scheme.lower() != "bearer" or not credential:
-            return None
+    async def _check(self, scope: Scope):
+        headers = {k.decode("latin-1"): v.decode("latin-1") for k, v in scope["headers"]}
+        # One short session for the checks, closed before the SDK runs: a tool call
+        # opens its own, and holding this one would take a second pool connection.
         async with db.async_session_factory() as session:
-            row = (await session.execute(
-                select(User)
-                .join(ApiToken, ApiToken.user_id == User.id)
-                .where(ApiToken.token_hash == hash_token(credential.strip()),
-                       ApiToken.revoked_at.is_(None),
-                       User.is_active.is_(True))
-            )).scalar_one_or_none()
-            if row is None:
-                return None
-            return McpPrincipal(row.id, row.email, row.display_name, row.role)
+            access = await load_mcp_access(session)
+            # 1. Switched off: as if there were no endpoint. No token lookup, no
+            #    recorded use.
+            if access == "off":
+                return _json(404, "Not found"), None
+            # 2. A browser page from another site.
+            origin = headers.get("origin")
+            if origin is not None and not _origin_allowed(origin):
+                return _json(403, "Origin not allowed"), None
+            # 3. Only POST. A GET would open a server-sent event stream that never ends.
+            if scope["method"] != "POST":
+                return _json(405, "Method not allowed", {"Allow": "POST"}), None
+            # 4. An API token. A JWT from a password login is not accepted here.
+            scheme, _, credential = headers.get("authorization", "").partition(" ")
+            found = None
+            if scheme.lower() == "bearer" and credential.strip():
+                found = await lookup_api_token(credential.strip(), session)
+            if found is None:
+                return _json(401, "Not authenticated",
+                             {"WWW-Authenticate": "Bearer"}), None
+            api_token, user = found
+            # 5. A REST token is not an MCP token.
+            if SCOPE_MCP_READ not in api_token.scopes:
+                return _json(403, "This token is not an MCP token"), None
+            # 6. The admin switch may let only admins in.
+            if not mcp_allowed_for(access, user.role):
+                return _json(403, "MCP is not available for this account"), None
+            # 7. Per token, so one runaway client does not starve the others.
+            if not self.limiter.allow(api_token.id):
+                return _json(429, "Rate limit exceeded",
+                             {"Retry-After": str(self.limiter.retry_after(api_token.id))}), None
+            # 8. Accepted: this counts as use, and as activity (it wakes a paused
+            #    account; a refused request above does not).
+            await record_token_use(api_token, session)
+            return None, found

@@ -371,7 +371,10 @@ async def _build_search_tsquery(db: AsyncSession, q: str):
             ),
         ))).one()
     except Exception:
-        logger.warning("websearch_to_tsquery failed for %r, falling back to plainto_tsquery", q)
+        # The length, not the query: it is what someone searched for, and an MCP
+        # client's searches are written by a model from the user's reading.
+        logger.warning("websearch_to_tsquery failed for a %d-character query, "
+                       "falling back to plainto_tsquery", len(q))
         return func.plainto_tsquery("simple", folded)
 
     text_form = row[0]

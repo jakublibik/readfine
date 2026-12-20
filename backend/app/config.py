@@ -178,6 +178,8 @@ class Settings(BaseSettings):
     rate_limit_reset_password: str = "2/hour"
     rate_limit_share_token: str = "20/minute"
     rate_limit_api_tokens: str = "5/hour"
+    # Requests per minute for one MCP token (app/mcp/ratelimit.py).
+    mcp_rate_limit_per_minute: int = 60
     rate_limit_extract_readable: str = "10/minute"
     # Saving a URL fetches an arbitrary user-supplied address, so it gets its own
     # budget rather than riding on the readable-extraction one.
