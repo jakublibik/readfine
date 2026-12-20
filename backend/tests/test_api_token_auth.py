@@ -22,7 +22,7 @@ async def _auth(db):
 
 
 async def test_first_use_is_recorded():
-    token = MagicMock(user_id=1, last_used_at=None)
+    token = MagicMock(user_id=1, last_used_at=None, scopes=["api"])
     db = _db_with(token)
     assert await _auth(db) is not None
     assert token.last_used_at is not None
@@ -32,7 +32,7 @@ async def test_first_use_is_recorded():
 async def test_use_within_the_hour_writes_nothing():
     # A sync client polling every minute must not commit on every request.
     recent = datetime.now(timezone.utc) - timedelta(minutes=5)
-    token = MagicMock(user_id=1, last_used_at=recent)
+    token = MagicMock(user_id=1, last_used_at=recent, scopes=["api"])
     db = _db_with(token)
     assert await _auth(db) is not None
     assert token.last_used_at == recent
@@ -41,7 +41,7 @@ async def test_use_within_the_hour_writes_nothing():
 
 async def test_use_after_the_hour_is_recorded():
     old = datetime.now(timezone.utc) - timedelta(hours=2)
-    token = MagicMock(user_id=1, last_used_at=old)
+    token = MagicMock(user_id=1, last_used_at=old, scopes=["api"])
     db = _db_with(token)
     assert await _auth(db) is not None
     assert token.last_used_at > old

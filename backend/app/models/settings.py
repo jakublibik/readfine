@@ -40,6 +40,10 @@ class AppSettings(Base):
     # registration_enabled: an invite-only instance is exactly the one that still
     # wants to see who lands on the landing page.
     traffic_stats_enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # Who may use the MCP endpoint: off / admins / all (app/auth/scopes.py). Off
+    # answers 404 and keeps existing MCP tokens, which work again once it is on.
+    mcp_access: Mapped[str] = mapped_column(String(10), nullable=False, default="off",
+                                            server_default="off")
     legal_operator_name: Mapped[str | None] = mapped_column(String(255))
     legal_contact_email: Mapped[str | None] = mapped_column(String(255))
     legal_jurisdiction: Mapped[str | None] = mapped_column(String(100))

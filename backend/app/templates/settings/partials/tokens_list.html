@@ -5,6 +5,7 @@
     <div>
       <span class="text-sm font-medium text-gray-900">{{ token.name }}</span>
       <span class="ml-2 text-xs text-gray-400 font-mono">{{ token.token_prefix }}…</span>
+      <span class="ml-2 text-xs px-1.5 py-0.5 rounded bg-gray-100 text-gray-600">{{ token_type_label(token) }}</span>
       <div class="text-xs text-gray-400 mt-0.5">
         Created {{ token.created_at.strftime("%Y-%m-%d") }}
         {% if token.last_used_at %}
