@@ -46,7 +46,10 @@ into get_article and the other tools."""
 
 
 def build_server() -> MCPServer:
-    server = MCPServer(name="Readfine", instructions=INSTRUCTIONS)
+    # subscriptions=False: the 2026-07-28 protocol lets a client hold a POST open for
+    # "the tool list changed" events, which we never send. Each connected client would
+    # keep one, and uvicorn waits for them before it reloads or shuts down.
+    server = MCPServer(name="Readfine", instructions=INSTRUCTIONS, subscriptions=False)
     register_read_tools(server)
     register_write_tools(server)
 
@@ -132,7 +135,8 @@ class McpEndpoint:
             origin = headers.get("origin")
             if origin is not None and not _origin_allowed(origin):
                 return _json(403, "Origin not allowed"), None
-            # 3. Only POST. A GET would open a server-sent event stream that never ends.
+            # 3. Only POST. A GET would open a server-sent event stream that never ends
+            #    (the POST counterpart is switched off in build_server).
             if scope["method"] != "POST":
                 return _json(405, "Method not allowed", {"Allow": "POST"}), None
             # 4. An API token. A JWT from a password login is not accepted here.

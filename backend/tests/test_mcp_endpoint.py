@@ -248,6 +248,21 @@ async def test_accepted_request_is_recorded_hourly(env):
     assert await env.last_used("read") == first
 
 
+async def test_no_request_holds_a_stream_open(env):
+    # The 2026-07-28 protocol opens a server-to-client stream by POST, which the check
+    # for GET does not see. One held per connected client keeps uvicorn from shutting
+    # down, for a reload or a deploy. The SDK serves it unless told not to.
+    body = {"jsonrpc": "2.0", "id": 1, "method": "subscriptions/listen", "params": {
+        "notifications": {"toolsListChanged": True},
+        "_meta": {
+            "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+            "io.modelcontextprotocol/clientInfo": {"name": "test", "version": "0"},
+            "io.modelcontextprotocol/clientCapabilities": {}}}}
+    r = await asyncio.wait_for(env.post(env.tokens["read"], body=body, headers={
+        "MCP-Protocol-Version": "2026-07-28", "Mcp-Method": "subscriptions/listen"}), 5)
+    assert r.json()["error"]["code"] == -32601, r.text  # method not found
+
+
 # ── Through the SDK client ────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("mode", ["legacy", "auto"])
