@@ -9,6 +9,7 @@ fold, what the numbers count.
 import base64
 import binascii
 import json
+import re
 from datetime import datetime
 from typing import Annotated, Literal
 
@@ -318,16 +319,22 @@ async def list_feeds(folder_id: FolderFilter = None) -> FeedList:
     ])
 
 
+_ADDRESS_RE = re.compile(r"\bhttps?:\S+", re.I)
+
+
 def _without_feed_address(message: str | None, feed_url: str) -> str | None:
     """A fetch error without the feed's address. The stored message quotes it with
     only the query string and credentials taken out (failure._redacted), and a
-    private feed may keep its key in the path, which must not reach a model."""
+    private feed may keep its key in the path, which must not reach a model.
+
+    Any other address goes too: the stored message is cut at 500 characters, which can
+    leave part of a long address, and it may quote one the feed has since left."""
     if not message:
         return message
     for address in (feed_url, redact_url(feed_url)):
         if address:
             message = message.replace(address, "the feed address")
-    return message
+    return _ADDRESS_RE.sub("an address", message)
 
 
 async def list_folders() -> FolderList:
@@ -394,8 +401,8 @@ def _refs(tokens, names: dict[str, str]) -> list[Ref]:
 
 GET_COUNTS = """\
 Unread counts, as the sidebar shows them: in total, for starred, saved, archived
-and labeled, per folder, per feed and per label. Cheaper than listing articles when the question
-is only "how much is new".
+and labeled, per folder, per feed and per label. Cheaper than listing articles when
+the question is only "how much is new".
 
 If stories_folded is true, the total, folder and label counts count a story covered
 by several sources once, while list_articles returns each of its articles. Feed
