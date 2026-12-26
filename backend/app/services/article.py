@@ -1074,6 +1074,65 @@ async def mark_articles_read_batch(
     await db.commit()
 
 
+async def mark_ids_read_quietly(user_id: int, article_ids: list[int], db: AsyncSession) -> list[int]:
+    """Mark listed articles read on the reader's behalf; returns the ids that changed.
+
+    For a tool acting for the reader (MCP), not for the reader's own reading: stamped
+    'bulk', so it arms no suppression of similar articles and is no interest signal,
+    and it leaves the rest of a story alone. An article already read keeps the mark
+    it has. Ids the reader cannot reach, and retention stubs, are left out.
+    """
+    if not article_ids:
+        return []
+    now = datetime.now(timezone.utc)
+    reachable = add_article_access_joins(
+        select(
+            literal(user_id), Article.id,
+            literal(True), literal(False), literal(False), literal(now),
+            literal(now), literal(SUPPRESSED_BY_BULK),
+        ), user_id,
+    ).where(Article.id.in_(article_ids), article_access_predicate(), visible_article_clause())
+    stmt = pg_insert(UserArticleState).from_select(
+        ["user_id", "article_id", "is_read", "is_starred", "is_archived", "read_at",
+         "suppressed_at", "suppressed_by"],
+        reachable,
+    ).on_conflict_do_update(
+        index_elements=["user_id", "article_id"],
+        set_={"is_read": True, "read_at": now,
+              "suppressed_at": now, "suppressed_by": SUPPRESSED_BY_BULK},
+        where=(UserArticleState.__table__.c.is_read.is_not(True)),
+    ).returning(UserArticleState.__table__.c.article_id)
+    changed = sorted((await db.execute(stmt)).scalars().all())
+    await db.commit()
+    return changed
+
+
+async def mark_ids_unread_quietly(user_id: int, article_ids: list[int], db: AsyncSession) -> list[int]:
+    """The other direction of ``mark_ids_read_quietly``, with the same access rules.
+
+    Changes only articles that are read, so it creates no state rows, and does not
+    reopen the rest of a story.
+    """
+    if not article_ids:
+        return []
+    reachable = add_article_access_joins(select(Article.id), user_id).where(
+        Article.id.in_(article_ids), article_access_predicate(), visible_article_clause())
+    stmt = (
+        update(UserArticleState)
+        .where(
+            UserArticleState.user_id == user_id,
+            UserArticleState.article_id.in_(reachable),
+            UserArticleState.is_read.is_(True),
+        )
+        .values(is_read=False, read_at=None, suppressed_at=None, suppressed_by=None)
+        .returning(UserArticleState.article_id)
+        .execution_options(synchronize_session=False)
+    )
+    changed = sorted((await db.execute(stmt)).scalars().all())
+    await db.commit()
+    return changed
+
+
 def _apply_star_side_effects(state, article, *, starred: bool, extract_readable: bool) -> None:
     """Star/unstar side effects shared by toggle_article_state and update_article_state
     so web and API star behave identically.

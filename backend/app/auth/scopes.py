@@ -1,9 +1,10 @@
 """What an API token may do, and who may use MCP at all.
 
 Code checks a single scope (`SCOPE_MCP_READ in token.scopes`); the settings page
-offers token types, each a fixed set of scopes. `mcp:write` means the phase-1 writes
-(marking articles read and unread) for good: a later write ability gets a scope of
-its own, so tokens already issued do not gain it.
+offers token types, each a fixed set of scopes. `mcp:write` means the state of an
+article: read and unread now, star and archive later. The type's label says so from
+the start, because tokens already issued gain those too. Anything beyond an article's
+state (labels, filters, folders) needs a scope of its own.
 """
 from typing import Literal
 
@@ -11,18 +12,17 @@ SCOPE_API = "api"
 SCOPE_MCP_READ = "mcp:read"
 SCOPE_MCP_WRITE = "mcp:write"
 
-TokenType = Literal["api", "mcp_read", "mcp_write"]
+TokenType = Literal["api", "mcp"]
 
 TOKEN_TYPES: dict[str, tuple[str, ...]] = {
     "api": (SCOPE_API,),
-    "mcp_read": (SCOPE_MCP_READ,),
-    "mcp_write": (SCOPE_MCP_READ, SCOPE_MCP_WRITE),
+    # No read-only type is offered, but the scopes stay apart, so one can be added.
+    "mcp": (SCOPE_MCP_READ, SCOPE_MCP_WRITE),
 }
 
 TOKEN_TYPE_LABELS: dict[str, str] = {
     "api": "API",
-    "mcp_read": "MCP, read only",
-    "mcp_write": "MCP, read and mark read",
+    "mcp": "MCP",
 }
 
 MCP_ACCESS_VALUES = ("off", "admins", "all")

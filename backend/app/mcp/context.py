@@ -44,8 +44,8 @@ def require_write() -> McpPrincipal:
     request calls, so the write scope is checked here, as a tool error."""
     p = principal()
     if SCOPE_MCP_WRITE not in p.scopes:
-        raise ToolError("This token is read-only. Create an MCP token that may "
-                        "mark articles read to use this tool.")
+        raise ToolError("This token is read-only. Create a new MCP token in "
+                        "Readfine's settings to use this tool.")
     return p
 
 

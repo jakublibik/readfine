@@ -128,8 +128,8 @@ Which articles a call covers:
 - With no filter, every article from the reader's subscriptions, read or not.
 - `feed_id`, `folder_id`: one subscription or one folder (ids from list_feeds and
   list_folders).
-- `starred`, `saved`, `archived`, `label_id`: what the reader marked, including
-  articles from feeds they have since left.
+- `starred`, `saved`, `archived`, `labeled` (any label), `label_id` (one label): what
+  the reader marked, including articles from feeds they have since left.
 - `q`: full-text search over title and body, in subscriptions and in what the reader
   starred, archived or saved. Supports "exact phrase", -exclude, OR and prefix*.
 - `story_id`: every article of one story the reader can see, i.e. how the other
@@ -152,6 +152,9 @@ async def list_articles(
     feed_id: Annotated[int | None, Field(description="Only this feed (feed_id from list_feeds).")] = None,
     folder_id: Annotated[int | None, Field(description="Only feeds in this folder.")] = None,
     label_id: Annotated[int | None, Field(description="Only articles with this label.")] = None,
+    labeled: Annotated[bool, Field(
+        description="Only articles with at least one label, whichever it is. One call "
+                    "instead of one per label; each entry lists its labels.")] = False,
     starred: Annotated[bool, Field(description="Only starred articles.")] = False,
     saved: Annotated[bool, Field(description="Only articles the reader saved by URL.")] = False,
     archived: Annotated[bool, Field(description="Only archived articles.")] = False,
@@ -189,7 +192,7 @@ async def list_articles(
         if view_id is not None:
             others = (feed_id, folder_id, label_id, q, since_days, sort, min_score, story_id)
             if any(v is not None for v in others) or starred or saved or archived \
-                    or read_status not in (None, "unread"):
+                    or labeled or read_status not in (None, "unread"):
                 raise ToolError("view_id lists a saved search with its own filters and "
                                 "order; only read_status=\"unread\" can be added to it.")
             search = await get_saved_search(session, user.id, view_id)
@@ -205,7 +208,7 @@ async def list_articles(
             filters = dict(
                 feed_id=feed_id, folder_id=folder_id, label_id=label_id,
                 starred_only=starred, saved_only=saved, archived_only=archived,
-                read_status=read_status, q=(q or None), since_days=since_days,
+                labeled_only=labeled, read_status=read_status, q=(q or None), since_days=since_days,
                 story_id=story_id,
                 # The score the list shows (AI, else basic), as `score` reports it.
                 score_op="gte" if min_score is not None else None, score_val=min_score,
@@ -390,8 +393,8 @@ def _refs(tokens, names: dict[str, str]) -> list[Ref]:
 
 
 GET_COUNTS = """\
-Unread counts, as the sidebar shows them: in total, for starred, saved and archived,
-per folder, per feed and per label. Cheaper than listing articles when the question
+Unread counts, as the sidebar shows them: in total, for starred, saved, archived
+and labeled, per folder, per feed and per label. Cheaper than listing articles when the question
 is only "how much is new".
 
 If stories_folded is true, the total, folder and label counts count a story covered
@@ -432,6 +435,7 @@ async def get_counts() -> Counts:
         stories_folded=story_dedup != DEDUP_OFF,
         unread_total=c.nav_unread, unread_starred=c.nav_unread_starred,
         unread_saved=c.nav_unread_saved, unread_archived=c.nav_unread_archived,
+        unread_labeled=c.nav_unread_labeled,
         folders=[FolderCount(folder_id=f, name=folder_names[f],
                              unread=c.folder_unread_counts.get(f, 0)) for f in folder_ids],
         feeds=feed_counts[:MAX_COUNTED_FEEDS],

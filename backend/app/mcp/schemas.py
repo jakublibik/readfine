@@ -167,6 +167,9 @@ class Counts(BaseModel):
     unread_starred: int
     unread_saved: int
     unread_archived: int
+    unread_labeled: int = Field(
+        description="With any label, each article once; the labels' own counts can add "
+                    "up to more.")
     folders: list[FolderCount]
     feeds: list[FeedCount] = Field(
         description="When feeds_truncated, only the feeds with the most unread.")
@@ -222,6 +225,12 @@ class InterestProfile(BaseModel):
 class DailyReads(BaseModel):
     date: str
     count: int
+
+
+class MarkResult(BaseModel):
+    changed_ids: list[int] = Field(
+        description="The articles this call changed. An id missing here already was in "
+                    "that state, or is not an article the reader has.")
 
 
 class FeedStat(BaseModel):

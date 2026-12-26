@@ -64,7 +64,7 @@ def test_token_types_round_trip_and_only_api_reaches_rest():
         assert token_type_of(list(scopes)) == name
         assert token_type_of(list(reversed(scopes))) == name
     assert not is_mcp_type("api")
-    assert is_mcp_type("mcp_read") and is_mcp_type("mcp_write")
+    assert is_mcp_type("mcp")
     # mcp:write alone is no type: write without read is never issued.
     assert token_type_of(["mcp:write"]) is None
     # The route refuses an unknown type before it asks this.
@@ -98,11 +98,9 @@ def _added_tokens(mock_db):
 
 
 @pytest.mark.parametrize("mcp_access", ["off", "admins"])
-@pytest.mark.parametrize("token_type", ["mcp_read", "mcp_write"])
-def test_user_cannot_post_an_mcp_token_when_the_switch_says_no(
-        client, mock_db, mcp_access, token_type):
+def test_user_cannot_post_an_mcp_token_when_the_switch_says_no(client, mock_db, mcp_access):
     _db_for_create(mock_db, mcp_access)
-    r = client.post("/settings/tokens", data={"name": "x", "token_type": token_type})
+    r = client.post("/settings/tokens", data={"name": "x", "token_type": "mcp"})
     assert r.status_code == 200
     assert "MCP is not available" in r.text
     assert _added_tokens(mock_db) == []
@@ -111,7 +109,7 @@ def test_user_cannot_post_an_mcp_token_when_the_switch_says_no(
 
 def test_admin_can_create_an_mcp_token_in_admins_mode(admin_client, mock_db):
     _db_for_create(mock_db, "admins")
-    r = admin_client.post("/settings/tokens", data={"name": "x", "token_type": "mcp_write"})
+    r = admin_client.post("/settings/tokens", data={"name": "x", "token_type": "mcp"})
     assert r.status_code == 200
     (token,) = _added_tokens(mock_db)
     assert token.scopes == ["mcp:read", "mcp:write"]
