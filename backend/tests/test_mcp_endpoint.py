@@ -124,6 +124,13 @@ def _add_test_tools(server):
                 "SELECT secret_column FROM no_such_table WHERE pw = 'p4ssw0rd'"))
         return "unreachable"
 
+    @server.tool()
+    @logged_tool
+    async def t_slow() -> str:
+        async with mcp_session() as session:
+            await session.execute(text("SELECT pg_sleep(5)"))
+        return "unreachable"
+
 
 class _Env:
     def __init__(self, app, tokens, ids, access, engine):
@@ -226,16 +233,17 @@ async def test_off_then_on_brings_the_token_back(env):
     assert (await env.post(env.tokens["read"])).status_code == 200
 
 
-async def test_rate_limit_is_per_token(env):
+async def test_rate_limit_is_per_user(env):
     endpoint = next(r.endpoint for r in env.app.router.routes if getattr(r, "path", "") == "/mcp")
     endpoint.limiter.limit = 2
     endpoint.limiter.reset()
     assert (await env.post(env.tokens["read"])).status_code == 200
     assert (await env.post(env.tokens["read"])).status_code == 200
-    r = await env.post(env.tokens["read"])
+    # A second token of the same user shares the budget.
+    r = await env.post(env.tokens["write"])
     assert r.status_code == 429
     assert int(r.headers["retry-after"]) >= 1
-    # Another token has its own budget.
+    # Another user has their own.
     assert (await env.post(env.tokens["other"])).status_code == 200
 
 
@@ -293,6 +301,18 @@ async def test_internal_error_hides_the_sql(env, caplog):
     assert "p4ssw0rd" not in caplog.text
     assert "no_such_table" not in caplog.text
     assert "exc=ProgrammingError" in caplog.text
+
+
+async def test_a_slow_query_is_stopped_and_says_so(env, caplog):
+    caplog.set_level(logging.INFO)
+    with patch("app.mcp.context.STATEMENT_TIMEOUT_MS", 50):
+        async with env.client(env.tokens["read"]) as c:
+            res = await c.call_tool("t_slow", {})
+    assert res.is_error and "took too long" in res.content[0].text
+    assert "outcome=timeout" in caplog.text and "pg_sleep" not in caplog.text
+    # The limit went with the transaction: the pooled connection has none.
+    async with db.async_session_factory() as session:
+        assert await session.scalar(text("SHOW statement_timeout")) == "0"
 
 
 async def test_concurrent_users_keep_their_own_principal(env):

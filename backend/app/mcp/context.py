@@ -12,12 +12,19 @@ from dataclasses import dataclass
 from typing import AsyncIterator
 
 from mcp.server.mcpserver.exceptions import ToolError
+from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import app.database as db
 from app.auth.scopes import SCOPE_MCP_WRITE
 
 logger = logging.getLogger("app.mcp")
+
+# The longest one statement of a tool may run. Ranking a search for a common word reads
+# every match, and a client that gave up waiting does not stop the query it started.
+STATEMENT_TIMEOUT_MS = 10_000
+_QUERY_CANCELED = "57014"
 
 
 @dataclass(frozen=True)
@@ -51,9 +58,12 @@ def require_write() -> McpPrincipal:
 
 @asynccontextmanager
 async def mcp_session() -> AsyncIterator[AsyncSession]:
-    """A session of its own for each tool call, rolled back if the call fails."""
+    """A session of its own for each tool call, rolled back if the call fails. The
+    time limit lasts until the transaction ends, so it never reaches the pool."""
     async with db.async_session_factory() as session:
         try:
+            await session.execute(
+                text(f"SET LOCAL statement_timeout = {int(STATEMENT_TIMEOUT_MS)}"))
             yield session
         except BaseException:
             await session.rollback()
@@ -81,6 +91,13 @@ def logged_tool(fn):
                         fn.__name__, user_id, (time.monotonic() - start) * 1000)
             raise
         except Exception as exc:
+            if isinstance(exc, DBAPIError) and db.sqlstate(exc) == _QUERY_CANCELED:
+                logger.warning("mcp tool=%s user_id=%s ms=%d outcome=timeout",
+                               fn.__name__, user_id, (time.monotonic() - start) * 1000)
+                raise ToolError(
+                    "This took too long and was stopped. Ask for less: one feed or folder, "
+                    "a shorter period, a rarer search word, or sort=\"newest\" for a "
+                    "search.") from None
             logger.error("mcp tool=%s user_id=%s ms=%d outcome=error exc=%s",
                          fn.__name__, user_id, (time.monotonic() - start) * 1000,
                          type(exc).__name__)

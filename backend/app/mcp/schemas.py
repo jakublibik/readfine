@@ -255,7 +255,8 @@ class LabelStat(BaseModel):
 
 
 class ReadingStats(BaseModel):
-    days: int = Field(description="The period feeds and labels cover, in days back.")
+    days: int = Field(description="The period feeds and labels cover, in days back. Shorter than asked "
+                                  "when the instance keeps articles for less.")
     timezone: str
     reading_streak_days: int = Field(description="Consecutive days with something read.")
     reads_last_7_days: list[DailyReads] = Field(

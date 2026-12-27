@@ -1,7 +1,7 @@
-"""Per-token request limit for /mcp, kept in process memory.
+"""Per-user request limit for /mcp, kept in process memory.
 
 slowapi is tied to routes and keys on the client address; MCP needs a key per
-token. In memory is enough because the app runs one worker (--workers 1). It
+user. In memory is enough because the app runs one worker (--workers 1). It
 counts requests, not their cost, which is why the tools cap their results too.
 """
 import time
@@ -36,7 +36,7 @@ class SlidingWindowLimiter:
         self._hits.clear()
 
     def _sweep(self, now: float) -> None:
-        # Drop keys whose window has emptied, so revoked or idle tokens do not pile up.
+        # Drop keys whose window has emptied, so idle users do not pile up.
         if now - self._last_sweep < self.window:
             return
         self._last_sweep = now

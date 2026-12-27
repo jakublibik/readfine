@@ -7,6 +7,7 @@ called as both: the caller's word must be in the answer, the other's must not. A
 missing from the lists below fails test_every_tool_has_an_isolation_test.
 """
 import json
+import time
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -22,6 +23,7 @@ from app.models.feed import Feed, Folder, UserFeed
 from app.models.filter import Filter, FilterAction, FilterCondition
 from app.models.label import ArticleLabel, Label
 from app.models.saved_search import SavedSearch
+from app.models.settings import AppSettings
 from app.models.user import UserSettings
 from tests.test_mcp_endpoint import env  # noqa: F401  (fixture)
 from tests.test_mcp_write import world  # noqa: F401  (fixture)
@@ -51,7 +53,7 @@ READ_CALLS = {
 # whoami: test_both_protocol_versions_... and test_concurrent_users_... in
 # test_mcp_endpoint. The writes: test_mcp_write.
 COVERED_ELSEWHERE = {"whoami", "mark_read", "mark_unread"}
-TEST_ONLY = {"t_write", "t_crash"}  # added by the env fixture
+TEST_ONLY = {"t_write", "t_crash", "t_slow"}  # added by the env fixture
 
 
 @pytest_asyncio.fixture
@@ -157,6 +159,23 @@ async def test_anothers_id_is_not_found_like_a_missing_one(lives, tool, arg, kin
         messages.append(res.content[0].text.replace(str(value), "ID"))
     assert "not found" in messages[0]
     assert messages[0] == messages[1]
+
+
+@pytest.mark.parametrize("tool,arg", [
+    ("get_article", "article_id"), ("list_articles", "feed_id"), ("list_articles", "folder_id"),
+    ("list_articles", "label_id"), ("list_articles", "view_id"), ("list_articles", "story_id"),
+    ("list_feeds", "folder_id"), ("get_reading_stats", "folder_id"),
+])
+async def test_an_id_no_column_holds_is_a_bad_argument(lives, tool, arg):
+    res = await _call(lives, tool, {arg: 2**63})
+    assert res.is_error
+    assert arg in res.content[0].text and "Internal error" not in res.content[0].text
+
+
+async def test_folder_0_lists_feeds_outside_folders(lives):
+    # other's second feed is in no folder; the shared one is.
+    listed = await _ok(lives, "list_articles", {"folder_id": 0}, who="other")
+    assert _names(lives, listed) == {"foreign", "kept"}
 
 
 async def test_a_retention_stub_is_not_found(lives):
@@ -278,6 +297,13 @@ async def test_feed_lists_are_capped(lives, monkeypatch):
     assert counts["feeds_truncated"] and len(counts["feeds"]) == 1
 
 
+async def test_stats_stop_at_the_purge_horizon(lives):
+    async with AsyncSession(lives.env.engine) as s:
+        kept = await s.scalar(select(AppSettings.default_purge_after_days))
+    assert (await _ok(lives, "get_reading_stats", {"days": 365}))["days"] == min(365, kept or 365)
+    assert (await _ok(lives, "get_reading_stats", {"days": 7}))["days"] == 7
+
+
 async def test_get_article_reads_on_in_plain_text(lives):
     paragraphs = [f"Paragraph {i} " + "word " * 100 for i in range(60)]
     async with AsyncSession(lives.env.engine) as s:
@@ -324,6 +350,15 @@ def test_html_to_text_keeps_the_layout():
     assert html_to_text("<h2>T</h2><p>a<br>b</p><ul><li><p>x</p></li><li>y</li></ul><!-- c -->") \
         == "T\n\na\nb\n\n- x\n\n- y"
     assert html_to_text(None) == ""
+
+
+def test_html_to_text_is_not_fooled_by_attributes():
+    # The sanitizer leaves both in an attribute as they are.
+    assert html_to_text('<p>a</p><img alt="<!--"><p>b</p><img alt="-->"><p title="x > y">c</p>') \
+        == "a\n\nb\n\nc"
+    start = time.perf_counter()
+    assert html_to_text(f'<p>a</p><img alt="{"<!--" * 50_000}">') == "a"
+    assert time.perf_counter() - start < 2  # took about 25 s when patterns read attributes
 
 
 @pytest.mark.parametrize("text", ["word " * 50, "x" * 200, "漢字" * 60, "a\n\nb\n\n" * 40])

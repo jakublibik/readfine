@@ -131,7 +131,7 @@ sources of the same story as they are.
 
 ## For admins
 
-- A token may send 60 requests a minute. Change it with `MCP_RATE_LIMIT_PER_MINUTE` in `.env`.
+- A user may send 60 requests a minute, over all their tokens. Change it with `MCP_RATE_LIMIT_PER_MINUTE` in `.env`.
 - The server log records which tool was called, by which user and how long it took, never the
   question or the result.
 - Using MCP counts as activity, so it wakes an account paused for inactivity.

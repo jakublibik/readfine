@@ -7,10 +7,18 @@ dash, so the model reads the article as it is laid out.
 import html
 import re
 
+import nh3
+
 from app.services.relevance_service import CJK_CHARS
 
-_DROP_RE = re.compile(r"<(script|style|template|noscript)\b[^>]*>.*?</\1\s*>", re.I | re.S)
-_COMMENT_RE = re.compile(r"<!--.*?-->", re.S)
+# The tags the patterns below lay the text out by. The rest go, their text stays.
+_LAYOUT_TAGS = {
+    "p", "div", "section", "article", "header", "footer", "aside", "main", "nav",
+    "figure", "figcaption", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "dl",
+    "dt", "dd", "li", "blockquote", "pre", "table", "thead", "tbody", "tfoot", "tr",
+    "hr", "br", "td", "th",
+}
+_DROPPED_WITH_TEXT = {"script", "style", "template", "noscript"}
 _BR_RE = re.compile(r"<br\b[^>]*>", re.I)
 _LI_RE = re.compile(r"<li\b[^>]*>", re.I)
 _BLOCK_RE = re.compile(
@@ -31,10 +39,17 @@ DENSE_WEIGHT = 3
 
 def html_to_text(markup: str | None) -> str:
     """Plain text with paragraphs kept: blank lines between blocks, a line break for
-    ``<br>``, ``- `` before each list item. Not a sanitizer; nothing is rendered."""
+    ``<br>``, ``- `` before each list item. Not a sanitizer; nothing is rendered.
+
+    A real parser first takes out comments and attributes. Stored bodies are
+    sanitized, but an attribute may still hold a literal ``<!--`` or ``>``: a pattern
+    would drop the text up to the next ``-->``, and thousands of them would keep it
+    busy for minutes, with the whole app waiting.
+    """
     if not markup:
         return ""
-    text = _COMMENT_RE.sub("", _DROP_RE.sub("", markup))
+    text = nh3.clean(markup, tags=_LAYOUT_TAGS, attributes={"*": set()},
+                     clean_content_tags=_DROPPED_WITH_TEXT)
     text = _BR_RE.sub("\n", text)
     text = _LI_RE.sub("\n\n- ", text)
     text = _BLOCK_RE.sub("\n\n", text)

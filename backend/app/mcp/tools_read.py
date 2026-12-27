@@ -29,6 +29,7 @@ from app.mcp.schemas import (
 from app.mcp.text import html_to_text, take_part, unescape_snippet
 from app.models.feed import Feed, Folder, UserFeed
 from app.models.label import Label
+from app.models.settings import AppSettings
 from app.models.user import User, UserSettings
 from app.services import article as article_service
 from app.services.counts_service import sidebar_counts, story_dedup_of
@@ -58,7 +59,13 @@ TEXT_BUDGET = 12_000
 MAX_FEEDS = 150
 MAX_COUNTED_FEEDS = 400
 
+# What the id columns hold. A larger number is a bad argument the model can correct,
+# not a database error.
+MAX_INT = 2**31 - 1
+MAX_BIGINT = 2**63 - 1
+
 FolderFilter = Annotated[int | None, Field(
+    ge=0, le=MAX_INT,
     description="Only feeds in this folder (folder_id from list_folders; 0 = feeds "
                 "outside any folder).")]
 
@@ -150,9 +157,11 @@ for the same view."""
 
 
 async def list_articles(
-    feed_id: Annotated[int | None, Field(description="Only this feed (feed_id from list_feeds).")] = None,
-    folder_id: Annotated[int | None, Field(description="Only feeds in this folder.")] = None,
-    label_id: Annotated[int | None, Field(description="Only articles with this label.")] = None,
+    feed_id: Annotated[int | None, Field(
+        ge=1, le=MAX_INT, description="Only this feed (feed_id from list_feeds).")] = None,
+    folder_id: FolderFilter = None,
+    label_id: Annotated[int | None, Field(
+        ge=1, le=MAX_INT, description="Only articles with this label.")] = None,
     labeled: Annotated[bool, Field(
         description="Only articles with at least one label, whichever it is. One call "
                     "instead of one per label; each entry lists its labels.")] = False,
@@ -177,9 +186,9 @@ async def list_articles(
                     "the default when q is given, the same as newest without q).",
     )] = None,
     story_id: Annotated[int | None, Field(
-        description="Only articles of this story (story_id from another entry).")] = None,
+        ge=1, le=MAX_BIGINT, description="Only articles of this story (story_id from another entry).")] = None,
     view_id: Annotated[int | None, Field(
-        description="A saved search id from list_saved_searches.")] = None,
+        ge=1, le=MAX_INT, description="A saved search id from list_saved_searches.")] = None,
     limit: Annotated[int, Field(description=f"Entries per page, at most {MAX_LIST_LIMIT}.")] = DEFAULT_LIST_LIMIT,
     cursor: Annotated[str | None, Field(
         description="next_cursor from the previous page of the same query.")] = None,
@@ -236,8 +245,7 @@ async def _check_ids(session, user_id: int, feed_id, folder_id, label_id) -> Non
             select(UserFeed.id).where(UserFeed.user_id == user_id,
                                       UserFeed.feed_id == feed_id)) is None:
         raise ToolError(f"Feed {feed_id} not found among the reader's subscriptions.")
-    if folder_id is not None and await get_folder(session, user_id, folder_id) is None:
-        raise ToolError(f"Folder {folder_id} not found.")
+    await _check_folder(session, user_id, folder_id)
     if label_id is not None and await session.scalar(
             select(Label.id).where(Label.user_id == user_id, Label.id == label_id)) is None:
         raise ToolError(f"Label {label_id} not found.")
@@ -263,7 +271,8 @@ Reading here does not mark the article read."""
 
 
 async def get_article(
-    article_id: Annotated[int, Field(description="An article id from list_articles.")],
+    article_id: Annotated[int, Field(
+        ge=1, le=MAX_BIGINT, description="An article id from list_articles.")],
     offset: Annotated[int, Field(
         ge=0, description="Where to start in the text; next_offset of the previous part.")] = 0,
 ) -> ArticleDetail:
@@ -527,18 +536,27 @@ reads per day). Use it for "which feeds do I never read", "what do I care about"
 Feeds come busiest first, at most 150; with more, `truncated` is true and folder_id
 gives the rest folder by folder.
 A read here is engagement, not the read flag: scrolling past or mark-all-read does
-not count."""
+not count.
+Old articles nobody read are deleted while read ones are kept longer, so the period
+is cut to how long this instance keeps articles: `days` in the answer is the period
+actually used. Say so if it is shorter than what the reader asked about."""
 
 _WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 
 
 async def get_reading_stats(
-    days: Annotated[int, Field(ge=1, le=365, description="Period in days back, 30 by default.")] = 30,
+    days: Annotated[int, Field(ge=1, le=365, description="Period in days back, 30 by default. Cut to how long articles are kept.")] = 30,
     folder_id: FolderFilter = None,
 ) -> ReadingStats:
     async with mcp_session() as session:
         user_id = principal().user_id
         await _check_folder(session, user_id, folder_id)
+        # Past the purge horizon only the read articles are left, and every feed would
+        # look well read. None means nothing is purged by age.
+        kept_days = await session.scalar(
+            select(AppSettings.default_purge_after_days).where(AppSettings.id == 1))
+        if kept_days:
+            days = min(days, kept_days)
         tz = await session.scalar(
             select(UserSettings.timezone).where(UserSettings.user_id == user_id)) or "UTC"
         # The services group by the reader's local date through this contextvar,

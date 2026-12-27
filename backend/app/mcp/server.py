@@ -154,10 +154,11 @@ class McpEndpoint:
             # 6. The admin switch may let only admins in.
             if not mcp_allowed_for(access, user.role):
                 return _json(403, "MCP is not available for this account"), None
-            # 7. Per token, so one runaway client does not starve the others.
-            if not self.limiter.allow(api_token.id):
+            # 7. Per user, so one runaway client does not starve the others and more
+            #    tokens do not buy more requests.
+            if not self.limiter.allow(user.id):
                 return _json(429, "Rate limit exceeded",
-                             {"Retry-After": str(self.limiter.retry_after(api_token.id))}), None
+                             {"Retry-After": str(self.limiter.retry_after(user.id))}), None
             # 8. Accepted: this counts as use, and as activity (it wakes a paused
             #    account; a refused request above does not).
             await record_token_use(api_token, session)
