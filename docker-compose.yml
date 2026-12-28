@@ -35,7 +35,7 @@ services:
     # --no-access-log: nginx fronts every request and already access-logs; the
     # uvicorn access log would be a duplicate copy of each request line,
     # including one-time tokens in verify-email / reset-password URLs.
-    command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1 --no-access-log"
+    command: sh -c "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1 --no-access-log"
     env_file: .env
     restart: unless-stopped
     logging: *default-logging

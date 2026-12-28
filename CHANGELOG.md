@@ -25,6 +25,10 @@ The app shows this file at `/changelog`, with the `### Upgrade notes` sections f
 
 - The unread and total counts in the sidebar load about three times faster on accounts with many articles, and the count above an article list about twice as fast. The sidebar refreshes them after every article you open.
 
+### Fixed
+
+- Stopping or updating the Docker containers shuts the app down properly. Before, the app never got the signal to stop and Docker killed it after a timeout, which could cut off work in progress and lose the last minute of traffic statistics.
+
 ## [0.23.0] - 2026-12-13
 
 ### Upgrade notes

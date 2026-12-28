@@ -44,7 +44,7 @@ services:
     build: .
     # Mirror production exactly (single worker, no uvicorn access log, migrations
     # on start) so staging exercises the same runtime — that's the whole point.
-    command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1 --no-access-log"
+    command: sh -c "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1 --no-access-log"
     env_file: .env.staging
     restart: unless-stopped
     logging: *default-logging
