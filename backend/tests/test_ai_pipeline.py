@@ -643,7 +643,8 @@ class TestRunSummaryOnDemand:
         # db.scalar after flush returns None (job doesn't exist)
         db.scalar = AsyncMock(side_effect=[
             False,  # _ai_enabled_globally in enqueue_summary_job
-            None,   # job SELECT returns None
+            None,   # locked job SELECT returns None
+            None,   # and there is no row behind a lock either
         ])
         summary, truncated, error = await run_summary_on_demand(make_article(), user_id=1, db=db)
         assert summary is None
@@ -674,6 +675,7 @@ class TestRunSummaryOnDemand:
         db.scalar = AsyncMock(side_effect=[
             False,        # enqueue: ai_enabled False
             job,          # job SELECT
+            job,          # and again after the reset is committed
             settings,     # UserSettings
             state_after,  # state SELECT after execution
         ])
@@ -703,6 +705,7 @@ class TestRunSummaryOnDemand:
         db = make_mock_db()
         db.scalar = AsyncMock(side_effect=[
             False,
+            job,
             job,
             settings,
             state_after,

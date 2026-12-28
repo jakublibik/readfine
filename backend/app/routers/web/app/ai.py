@@ -1,11 +1,12 @@
 """On-demand AI over a single article (summary, context) and the chat panels
 (per-article and general)."""
+import asyncio
 import html as html_module
 import json
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, Form, Request
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -15,12 +16,14 @@ from app.database import get_db
 from app.models.article import Article, ArticleAiChat, ArticleAiJob, UserArticleState
 from app.models.user import User, UserSettings
 from app.rate_limit import limiter
+from app.services import ai_handoff
 from app.services.ai_jobs import (
     ON_DEMAND_MIN_CHARS, ai_enabled_globally, normalize_content, normalize_text,
 )
 from app.services.article import add_article_access_joins, article_access_predicate
 from app.templating import templates
 from app.services.ai_service import describe_ai_error
+from app.utils.background import spawn_background
 
 router = APIRouter(tags=["web-app"])
 
@@ -71,6 +74,36 @@ def _parse_chat_history(raw: str) -> list[dict]:
         and m.get("role") in ("user", "assistant")
         and isinstance(m.get("content"), str)
     ]
+
+
+async def _chat_row(user_id: int, article_id: int, db: AsyncSession) -> ArticleAiChat:
+    """The reader's chat over the article, created if there is none, locked and freshly
+    read. Hold it only to write: a model call can take minutes, and another message or
+    a Clear may come in meanwhile."""
+    from sqlalchemy.dialects.postgresql import insert as pg_insert
+    await db.execute(
+        pg_insert(ArticleAiChat)
+        .values(user_id=user_id, article_id=article_id, messages=[],
+                updated_at=datetime.now(timezone.utc))
+        .on_conflict_do_nothing(index_elements=["user_id", "article_id"])
+    )
+    return await db.scalar(
+        select(ArticleAiChat).where(
+            ArticleAiChat.user_id == user_id,
+            ArticleAiChat.article_id == article_id,
+        )
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+
+
+def _add_exchange(chat: ArticleAiChat, question: str, answer: str) -> None:
+    """Append one question and answer to what the chat holds now."""
+    chat.messages = [  # reassigned, or SQLAlchemy misses the JSONB change
+        *(chat.messages or []),
+        {"role": "user", "content": question},
+        {"role": "assistant", "content": answer},
+    ][-_CHAT_MAX_MESSAGES:]
 
 
 def _chat_macros():
@@ -136,6 +169,57 @@ async def _require_quality_ai_for_article(
     return article, settings, full_text[:settings.ai_content_limit]
 
 
+def _job_session() -> AsyncSession:
+    """A session for work that outlives the request, whose own is closed by then."""
+    import app.database as database
+    return database.async_session_factory()
+
+
+@router.get("/htmx/ai-jobs/{job_id}")
+async def htmx_ai_job(job_id: str, user: User = Depends(get_current_user)) -> Response:
+    """Poll for an answer that outran its request (see ``ai_handoff``)."""
+    try:
+        html = ai_handoff.collect(job_id, user.id)
+    except ai_handoff.JobGone:
+        return Response(status_code=410)
+    if html is None:
+        return Response(status_code=204)  # htmx swaps nothing and asks again
+    return HTMLResponse(html)
+
+
+async def _chat_answer(user_id: int, work, *, area_id: str, messages_id: str,
+                       post_url: str) -> HTMLResponse:
+    """The chat area with the reply, or a hidden poller for it.
+
+    The poller goes in front of the messages and leaves the rest of the panel alone:
+    the reader's message and the typing dots are already there, drawn by the page.
+    """
+    html, job_id = await ai_handoff.run_or_hand_over(user_id, work, name=f"ai-chat-{user_id}")
+    if html is not None:
+        return HTMLResponse(html)
+    return HTMLResponse(
+        f'<div hidden data-ai-poll data-chat-post="{post_url}" hx-get="/htmx/ai-jobs/{job_id}" '
+        f'hx-trigger="every 3s" hx-target="#{area_id}" hx-swap="outerHTML"></div>',
+        headers={"HX-Retarget": f"#{messages_id}", "HX-Reswap": "afterbegin"},
+    )
+
+
+# How long the Summarize request waits for the model before it hands over to the poll.
+# Most summaries are done by then and show up without the poll's delay. Well under the
+# 60 s nginx gives a request, which slower models run past.
+_SUMMARY_WAIT_SECONDS = 20
+
+
+async def _summary_on_demand_bg(article_id: int, user_id: int) -> tuple[str | None, bool, str | None]:
+    """The summary run in a session of its own, so it outlives the request."""
+    from app.services.ai_summary_service import run_summary_on_demand
+    async with _job_session() as db:
+        article = await db.get(Article, article_id)
+        if article is None:
+            return None, False, "The article no longer exists."
+        return await run_summary_on_demand(article, user_id, db)
+
+
 @router.post("/htmx/articles/{article_id}/ai-summary", response_class=HTMLResponse)
 @limiter.limit(app_settings_config.rate_limit_ai_summary)
 async def htmx_ai_summary_trigger(
@@ -144,18 +228,27 @@ async def htmx_ai_summary_trigger(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """On-demand: run summary synchronously and return result block."""
+    """On-demand: start the summary, return it if it is quick, else a polling spinner."""
     guard = await _require_quality_ai_for_article(
         user, article_id, db, target_id=f"ai-summary-{article_id}", too_short_label="a summary"
     )
     if isinstance(guard, HTMLResponse):
         return guard
-    article, settings, content_text = guard
+    # Gives the connection back to the pool for the wait.
+    await db.commit()
 
-    from app.services.ai_summary_service import run_summary_on_demand
-    summary, truncated, error = await run_summary_on_demand(article, user.id, db)
+    task = spawn_background(
+        _summary_on_demand_bg(article_id, user.id), name=f"summary-{article_id}"
+    )
+    # Not wait_for: that would cancel the run, and a paid call with it.
+    await asyncio.wait({task}, timeout=_SUMMARY_WAIT_SECONDS)
+    summary, truncated, error = task.result() if task.done() else (None, False, None)
+    if summary is None and error is None:
+        return HTMLResponse(
+            _ai_spinner(f"ai-summary-{article_id}", f"/htmx/articles/{article_id}/ai-summary/poll")
+        )
     if summary is None:
-        msg = html_module.escape(error) if error else "Summary unavailable."
+        msg = html_module.escape(error)
         return HTMLResponse(
             f'<div id="ai-summary-{article_id}" class="text-xs text-red-500 py-1">Summary failed: {msg}</div>'
         )
@@ -189,6 +282,13 @@ async def htmx_ai_summary_poll(
             if article is not None and awaits_readable(article):
                 # Not being generated yet. The readable poll brings the spinner back.
                 return HTMLResponse(f'<div id="ai-summary-{article_id}"></div>')
+        if job.next_retry_at and job.next_retry_at > datetime.now(timezone.utc):
+            # The attempt failed and the next one is minutes to hours away.
+            msg = html_module.escape((job.error_message or "Unknown error")[:120])
+            return HTMLResponse(
+                f'<div id="ai-summary-{article_id}" class="text-xs text-red-500 py-1">'
+                f'Summary failed, it will be tried again later: {msg}</div>'
+            )
         return HTMLResponse(_ai_spinner(f"ai-summary-{article_id}", f"/htmx/articles/{article_id}/ai-summary/poll"))
 
     if job.status == "failed":
@@ -229,7 +329,7 @@ async def htmx_ai_context_trigger(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """On-demand: call AI directly and return context block (synchronous, may take several seconds)."""
+    """On-demand: generate the context, return it if it is quick, else a polling spinner."""
     guard = await _require_quality_ai_for_article(
         user, article_id, db, target_id=f"ai-context-{article_id}",
         too_short_label="context generation",
@@ -240,13 +340,41 @@ async def htmx_ai_context_trigger(
 
     form = await request.form()
     focus = (form.get("focus") or "").strip() or None
+    await db.commit()  # gives the connection back to the pool for the wait
 
+    html, job_id = await ai_handoff.run_or_hand_over(
+        user.id, _generate_context(user.id, article, settings, content_text, focus),
+        name=f"ai-context-{article_id}",
+    )
+    if html is not None:
+        return HTMLResponse(html)
+    return HTMLResponse(
+        f'<div id="ai-context-{article_id}" data-ai-poll hx-get="/htmx/ai-jobs/{job_id}" '
+        f'hx-trigger="every 3s" hx-swap="outerHTML" '
+        f'class="flex items-center gap-2 text-sm text-gray-500 py-2">'
+        f'{_ai_macros().spinner_svg()}Generating context…</div>'
+    )
+
+
+async def _generate_context(
+    user_id: int, article: Article, settings: UserSettings, content_text: str, focus: str | None
+) -> str:
+    """Call the model, store the context and return its block (or the error line)."""
+    async with _job_session() as db:
+        return await _generate_context_in(db, user_id, article, settings, content_text, focus)
+
+
+async def _generate_context_in(
+    db: AsyncSession, user_id: int, article: Article, settings: UserSettings,
+    content_text: str, focus: str | None,
+) -> str:
+    article_id = article.id
     from app.services.ai_service import ai_client, get_article_context
     from app.services.translation_service import output_language
     language = await output_language(settings, article.feed_id, db)
-    async with ai_client(user.id, "quality", db) as (client, provider, model):
+    async with ai_client(user_id, "quality", db) as (client, provider, model):
         if client is None:
-            return HTMLResponse(
+            return (
                 f'<div id="ai-context-{article_id}" class="text-xs text-gray-400 py-1">Main AI model not configured.</div>'
             )
 
@@ -259,19 +387,19 @@ async def htmx_ai_context_trigger(
             )
         except Exception as exc:
             msg = html_module.escape(describe_ai_error(exc)[:200])
-            return HTMLResponse(
+            return (
                 f'<div id="ai-context-{article_id}" class="text-xs text-red-500 py-1">Context failed: {msg}</div>'
             )
 
     now = datetime.now(timezone.utc)
     state = await db.scalar(
         select(UserArticleState).where(
-            UserArticleState.user_id == user.id,
+            UserArticleState.user_id == user_id,
             UserArticleState.article_id == article_id,
         )
     )
     if state is None:
-        state = UserArticleState(user_id=user.id, article_id=article_id)
+        state = UserArticleState(user_id=user_id, article_id=article_id)
         db.add(state)
     state.ai_context = answer.text
     state.ai_context_truncated = answer.truncated
@@ -280,7 +408,7 @@ async def htmx_ai_context_trigger(
     await db.execute(
         pg_insert(ArticleAiJob).values(
             article_id=article_id,
-            user_id=user.id,
+            user_id=user_id,
             operation="context",
             status="success",
             provider=provider,
@@ -302,7 +430,7 @@ async def htmx_ai_context_trigger(
     )
     await db.commit()
 
-    return HTMLResponse(_ai_context_block(article_id, answer.text, answer.truncated))
+    return _ai_context_block(article_id, answer.text, answer.truncated)
 
 
 def _ai_chat_error_message(exc: Exception) -> str:
@@ -349,7 +477,6 @@ async def htmx_general_ai_chat(
     if len(current_messages) > _CHAT_MAX_MESSAGES:
         current_messages = current_messages[-_CHAT_MAX_MESSAGES:]
 
-    tier = "quality"
     use_article = (include_article == "on")
 
     article_ctx = None
@@ -365,52 +492,61 @@ async def htmx_general_ai_chat(
                 settings.ai_content_limit,
             )
 
+    await db.commit()  # gives the connection back to the pool for the wait
+
+    return await _chat_answer(
+        user.id, _general_chat_reply(
+            user.id, current_messages, msg_text, article_ctx,
+            art_id if article else None,
+        ),
+        area_id="general-chat-area", messages_id="general-chat-messages",
+        post_url="/htmx/ai-chat",
+    )
+
+
+async def _general_chat_reply(
+    user_id: int, current_messages: list[dict], msg_text: str,
+    article_ctx: str | None, art_id: int | None,
+) -> str:
+    """Ask the model, store the exchange and return the chat area."""
+    async with _job_session() as db:
+        return await _general_chat_reply_in(
+            db, user_id, current_messages, msg_text, article_ctx, art_id)
+
+
+async def _general_chat_reply_in(
+    db: AsyncSession, user_id: int, current_messages: list[dict], msg_text: str,
+    article_ctx: str | None, art_id: int | None,
+) -> str:
+    tier = "quality"
     from app.services.ai_service import ai_client, chat_with_article
-    async with ai_client(user.id, tier, db) as (client, provider, model):
+    async with ai_client(user_id, tier, db) as (client, provider, model):
         if client is None:
-            return HTMLResponse(
-                _render_general_chat_area(
-                    current_messages[:-1],
-                    error="Main AI model not configured.",
-                )
+            return _render_general_chat_area(
+                current_messages[:-1], error="Main AI model not configured.",
             )
 
         try:
             response_text, in_tok, out_tok = await chat_with_article(current_messages, article_ctx, client, provider, model)
         except Exception as exc:
-            return HTMLResponse(
-                _render_general_chat_area(current_messages[:-1], error=_ai_chat_error_message(exc))
-            )
+            return _render_general_chat_area(current_messages[:-1], error=_ai_chat_error_message(exc))
 
     current_messages.append({"role": "assistant", "content": response_text})
     if len(current_messages) > _CHAT_MAX_MESSAGES:
         current_messages = current_messages[-_CHAT_MAX_MESSAGES:]
 
-    if use_article and art_id and article:
-        chat_record = await db.scalar(
-            select(ArticleAiChat).where(
-                ArticleAiChat.user_id == user.id,
-                ArticleAiChat.article_id == art_id,
-            )
-        )
-        if chat_record is None:
-            chat_record = ArticleAiChat(user_id=user.id, article_id=art_id, messages=[])
-            db.add(chat_record)
-        saved = list(chat_record.messages or [])
-        saved.append({"role": "user", "content": msg_text})
-        saved.append({"role": "assistant", "content": response_text})
-        if len(saved) > _CHAT_MAX_MESSAGES:
-            saved = saved[-_CHAT_MAX_MESSAGES:]
-        chat_record.messages = saved
+    if art_id is not None:
+        chat_record = await _chat_row(user_id, art_id, db)
+        _add_exchange(chat_record, msg_text, response_text)
         chat_record.total_input_tokens = (chat_record.total_input_tokens or 0) + in_tok
         chat_record.total_output_tokens = (chat_record.total_output_tokens or 0) + out_tok
         chat_record.updated_at = datetime.now(timezone.utc)
     else:
         from app.models.article import GeneralChatLog
-        db.add(GeneralChatLog(user_id=user.id, input_tokens=in_tok, output_tokens=out_tok))
+        db.add(GeneralChatLog(user_id=user_id, input_tokens=in_tok, output_tokens=out_tok))
     await db.commit()
 
-    return HTMLResponse(_render_general_chat_area(current_messages))
+    return _render_general_chat_area(current_messages)
 
 
 @router.delete("/htmx/ai-chat", response_class=HTMLResponse)
@@ -456,21 +592,40 @@ async def htmx_ai_chat(
     if not article:
         return HTMLResponse("", status_code=404)
 
-    chat = await db.scalar(
-        select(ArticleAiChat).where(
-            ArticleAiChat.user_id == user.id,
-            ArticleAiChat.article_id == article_id,
-        )
+    await db.commit()  # gives the connection back to the pool for the wait
+
+    return await _chat_answer(
+        user.id, _article_chat_reply(
+            user.id, article, settings, msg_text, include_article == "on",
+        ),
+        area_id=f"chat-area-{article_id}", messages_id=f"chat-messages-{article_id}",
+        post_url=f"/htmx/articles/{article_id}/ai-chat",
     )
-    if chat is None:
-        chat = ArticleAiChat(user_id=user.id, article_id=article_id, messages=[])
-        db.add(chat)
+
+
+async def _article_chat_reply(
+    user_id: int, article: Article, settings: UserSettings, msg_text: str, use_article: bool
+) -> str:
+    """Ask the model, store the exchange and return the chat area."""
+    async with _job_session() as db:
+        return await _article_chat_reply_in(db, user_id, article, settings, msg_text, use_article)
+
+
+async def _article_chat_reply_in(
+    db: AsyncSession, user_id: int, article: Article, settings: UserSettings,
+    msg_text: str, use_article: bool,
+) -> str:
+    article_id = article.id
+    # Committed before the model call, which releases the lock and lets a Clear during
+    # the first answer find a row to mark.
+    chat = await _chat_row(user_id, article_id, db)
+    await db.commit()
+    seen_at = chat.updated_at
 
     current_messages: list[dict] = list(chat.messages or [])
     current_messages.append({"role": "user", "content": msg_text})
 
     tier = "quality"
-    use_article = (include_article == "on")
 
     article_ctx = None
     if use_article:
@@ -478,33 +633,33 @@ async def htmx_ai_chat(
 
     from app.services.ai_service import ai_client, chat_with_article
     title = article.title or ""
-    async with ai_client(user.id, tier, db) as (client, provider, model):
+    async with ai_client(user_id, tier, db) as (client, provider, model):
         if client is None:
-            return HTMLResponse(_render_chat_area(
+            return _render_chat_area(
                 article_id, current_messages[:-1], use_article,
                 error="Main AI model not configured.",
                 article_title=title,
-            ))
+            )
 
         try:
             response_text, in_tok, out_tok = await chat_with_article(current_messages, article_ctx, client, provider, model)
         except Exception as exc:
-            return HTMLResponse(_render_chat_area(
+            return _render_chat_area(
                 article_id, current_messages[:-1], use_article,
                 error=_ai_chat_error_message(exc), article_title=title,
-            ))
+            )
 
-    current_messages.append({"role": "assistant", "content": response_text})
-    if len(current_messages) > _CHAT_MAX_MESSAGES:
-        current_messages = current_messages[-_CHAT_MAX_MESSAGES:]
-    chat.messages = current_messages  # reassign — SQLAlchemy JSONB change tracking
+    chat = await _chat_row(user_id, article_id, db)
+    # Empty and touched since the question was asked: the reader cleared the chat, and
+    # the late answer must not bring it back. The tokens are spent all the same.
+    if chat.messages or chat.updated_at == seen_at:
+        _add_exchange(chat, msg_text, response_text)
     chat.total_input_tokens = (chat.total_input_tokens or 0) + in_tok
     chat.total_output_tokens = (chat.total_output_tokens or 0) + out_tok
     chat.updated_at = datetime.now(timezone.utc)
     await db.commit()
 
-    return HTMLResponse(_render_chat_area(article_id, current_messages, use_article,
-                                          article_title=title))
+    return _render_chat_area(article_id, chat.messages, use_article, article_title=title)
 
 
 @router.delete("/htmx/articles/{article_id}/ai-chat", response_class=HTMLResponse)

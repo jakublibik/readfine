@@ -22,6 +22,7 @@ from app.fetcher.failure import (
     block_backoff,
     classify,
     clear_failure_state,
+    failure_reason,
     failure_values,
     has_failure_trail,
     is_source_error,
@@ -55,6 +56,9 @@ class TestClassify:
     def test_403_with_www_authenticate_is_not(self):
         exc = _http_error(403, {"WWW-Authenticate": 'Basic realm="feeds"'})
         assert classify(exc) == (403, False)
+
+    def test_503_is_a_block(self):
+        assert classify(_http_error(503)) == (503, True)
 
     def test_404_is_not(self):
         assert classify(_http_error(404)) == (404, False)
@@ -122,6 +126,20 @@ class TestLogFailureMessage:
         # user_failure_message has flattened the user's side of it.
         msg = log_failure_message(RuntimeError("column user_settings.x does not exist"), FEED_URL)
         assert msg == "column user_settings.x does not exist"
+
+
+class TestFailureReason:
+    """The fetcher's ERROR log line names the feed itself, so the reason carries no address."""
+
+    def test_http_error_is_status_and_reason_without_the_pinned_ip(self):
+        exc = _http_error(403, url="https://93.184.216.34/feed.xml")
+        assert failure_reason(exc, FEED_URL) == "HTTP 403 Forbidden"
+
+    def test_other_failure_keeps_its_text_minus_secrets(self):
+        url = "https://example.com/feed.xml?api_key=secret"
+        assert failure_reason(ValueError(f"Redirect blocked: {url}"), url) == (
+            "Redirect blocked: https://example.com/feed.xml?<redacted>"
+        )
 
 
 class TestIsSourceError:
@@ -215,6 +233,10 @@ class TestBlockTier:
         exc = _http_error(429, {"Retry-After": "60"})
         assert _values(exc)["retry_after_until"] == NOW + BLOCK_BACKOFF_BASE
 
+    def test_503_honors_a_longer_retry_after(self):
+        exc = _http_error(503, {"Retry-After": "7200"})
+        assert _values(exc)["retry_after_until"] == NOW + timedelta(seconds=7200)
+
     def test_records_the_error_message(self):
         assert _values(_http_error(403))["last_error"] == "HTTP 403 Forbidden: https://example.com/feed.xml"
 
@@ -307,12 +329,12 @@ class TestThresholds:
         assert NOT_FOUND_DISABLE_THRESHOLD < FETCH_ERROR_DISABLE_THRESHOLD
 
 
-@pytest.mark.parametrize("status", [403, 429])
+@pytest.mark.parametrize("status", [403, 429, 503])
 def test_block_statuses_never_touch_fetch_error_count(status):
     assert "fetch_error_count" not in _values(_http_error(status))
 
 
-@pytest.mark.parametrize("status", [400, 404, 410, 451, 500, 503])
+@pytest.mark.parametrize("status", [400, 404, 410, 451, 500, 502, 504])
 def test_non_block_statuses_never_touch_block_count(status):
     assert "block_count" not in _values(_http_error(status))
 

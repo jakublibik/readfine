@@ -195,6 +195,30 @@
     </div>
   </section>
 
+  <!-- MCP -->
+  <section>
+    <h2 class="text-sm font-medium text-gray-700 mb-3 pb-1 border-b border-gray-200">MCP</h2>
+    <div class="space-y-4 max-w-lg">
+      <div class="flex items-start justify-between gap-4">
+        <div>
+          <label class="text-sm font-medium text-gray-700">MCP access</label>
+          <p class="text-xs text-gray-400">
+            Lets an AI client such as Claude Code or Cursor read articles at
+            <code>/mcp</code> with an MCP token, which people create under API tokens.
+            Whatever the client reads goes to the AI provider it uses. Turning this
+            off keeps existing MCP tokens; they stop working until it is on again.
+          </p>
+        </div>
+        <select name="mcp_access"
+                class="border border-gray-300 rounded px-2 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500 flex-shrink-0">
+          {% for value, label in [("off", "Off"), ("admins", "Admins only"), ("all", "Everyone")] %}
+            <option value="{{ value }}" {% if s.mcp_access == value %}selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+    </div>
+  </section>
+
   <!-- Legal -->
   <section id="legal-section" class="{% if not s.registration_enabled %}hidden{% endif %}">
     <h2 class="text-sm font-medium text-gray-700 mb-1 pb-1 border-b border-gray-200">Legal pages</h2>

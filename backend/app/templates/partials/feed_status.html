@@ -21,7 +21,7 @@
   {# Host is refusing automated requests — amber, not red: the feed is fine and
      resumes on its own. See app/fetcher/failure.py for the two tiers. #}
   <span class="px-2 py-0.5 text-xs rounded bg-amber-100 text-amber-700 whitespace-nowrap"
-        title="The site is refusing automated requests. Nothing is wrong with the feed; fetching backs off and resumes on its own. Switched off after {{ block_disable_threshold }} refusals.">throttled{% if with_count %} &times;{{ f.block_count }}{% endif %}</span>
+        title="The site is refusing requests or is temporarily unavailable. Nothing is wrong with the feed; fetching backs off and resumes on its own. Switched off after {{ block_disable_threshold }} refusals.">throttled{% if with_count %} &times;{{ f.block_count }}{% endif %}</span>
 {%- elif f.status == 'active' -%}
   <span class="px-2 py-0.5 text-xs rounded bg-green-100 text-green-700">active</span>
 {%- elif f.status == 'error' -%}

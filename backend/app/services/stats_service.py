@@ -294,7 +294,7 @@ async def get_intake_stats(
     cutoff = datetime.now(timezone.utc) - timedelta(days=days)
 
     # The group key: a story for a grouped article, the article itself for an ungrouped
-    # one, the expression the sidebar badge counts by (story_service.row_count). With
+    # one, the grouping the sidebar badge counts by (story_service.row_count). With
     # grouping off every article is its own partition, so the rank is always 1 and the
     # same statement counts articles without a second branch to keep in step.
     key = "COALESCE(a.story_id, -a.id)" if collapsing else "a.id"

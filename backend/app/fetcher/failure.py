@@ -8,7 +8,7 @@ Two tiers, because two very different things get reported as a failed HTTP reque
   ``FETCH_ERROR_DISABLE_THRESHOLD`` consecutive failures it is disabled. A 404
   uses the same counter but a shorter threshold of its own
   (``NOT_FOUND_DISABLE_THRESHOLD``).
-* **Block tier** — the host is refusing automated clients (anti-bot 403, bare 429).
+* **Block tier** — the host is turning us away (anti-bot 403, bare 429, any 503).
   ``block_count`` climbs instead, the feed's status is left alone, and it is
   disabled only after ``BLOCK_DISABLE_THRESHOLD`` consecutive blocks.
 
@@ -16,6 +16,10 @@ The split exists because measurement showed blocks carry no information about th
 feed. Reddit refuses ~34 % of requests at 45-minute spacing and ~18 % at 75-second
 spacing, in waves lasting minutes to hours that hit every feed on the host at once.
 Counting that as feed error disabled healthy feeds after five bad rounds.
+
+A 503 belongs with them: it says the server cannot answer right now, not that the feed
+is broken, and YouTube sends it in the same kind of waves, across dozens of feeds at
+once. The price is that a dead feed answering 503 is disabled days later than before.
 
 Both counters are consecutive: any successful fetch resets both to zero. When a fetch
 never gets that far, :func:`clear_failure_state` is the manual way back — the one place
@@ -92,6 +96,11 @@ def block_backoff(block_count: int) -> timedelta:
     return min(BLOCK_BACKOFF_BASE * 2 ** max(block_count, 0), BLOCK_BACKOFF_MAX)
 
 
+# Counted as a block here and not in is_bot_block, which readable extraction shares: a 503
+# is a reason to be patient with a feed, not evidence that the host refuses automation.
+_UNAVAILABLE_HTTP_STATUS = 503
+
+
 def classify(exc: Exception) -> tuple[int | None, bool]:
     """Return ``(http_status, is_block)`` for a failed fetch.
 
@@ -102,7 +111,8 @@ def classify(exc: Exception) -> tuple[int | None, bool]:
     if not isinstance(exc, httpx.HTTPStatusError):
         return None, False
     status = exc.response.status_code
-    return status, is_bot_block(status, exc.response.headers)
+    is_block = status == _UNAVAILABLE_HTTP_STATUS or is_bot_block(status, exc.response.headers)
+    return status, is_block
 
 
 def arm_host_cooldown(feed_url: str, exc: Exception, http_status: int | None, now: datetime) -> None:
@@ -203,11 +213,22 @@ def log_failure_message(exc: Exception, feed_url: str) -> str:
     :func:`_redacted`).
     """
     if isinstance(exc, httpx.HTTPStatusError):
+        return f"{failure_reason(exc, feed_url)}: {redact_url(feed_url)}"[:500]
+    return failure_reason(exc, feed_url)[:500]
+
+
+def failure_reason(exc: Exception, feed_url: str) -> str:
+    """What went wrong, without the address: for a log line that names the feed itself.
+
+    The same two rules as :func:`log_failure_message`. An HTTP status error becomes
+    its status and reason phrase, because ``str(exc)`` quotes the pinned IP (and runs
+    over several lines). Anything else keeps its text with the address's secrets
+    taken out.
+    """
+    if isinstance(exc, httpx.HTTPStatusError):
         status = exc.response.status_code
-        reason = http_reason(status)
-        label = f"HTTP {status} {reason}".rstrip()
-        return f"{label}: {redact_url(feed_url)}"[:500]
-    return _redacted(str(exc), feed_url)[:500]
+        return f"HTTP {status} {http_reason(status)}".rstrip()
+    return _redacted(str(exc), feed_url)
 
 
 def user_failure_message(exc: Exception, feed_url: str) -> str:

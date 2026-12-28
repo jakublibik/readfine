@@ -399,15 +399,25 @@
       html.dark .border-gray-100 { border-color: #2a2a2a; }
       html.dark .border-gray-200 { border-color: #2a2a2a; }
       html.dark .border-gray-300 { border-color: #363636; }
-      html.dark .hover\:bg-white:hover    { background-color: #2a2a2a; }
-      html.dark .hover\:bg-gray-50:hover  { background-color: #1e1e1e; }
-      html.dark .hover\:bg-gray-100:hover { background-color: #2a2a2a; }
-      html.dark .hover\:bg-gray-200:hover { background-color: #363636; }
-      html.dark .hover\:text-gray-400:hover { color: #a0a0a0; }
-      html.dark .hover\:text-gray-500:hover { color: #a0a0a0; }
-      html.dark .hover\:text-gray-600:hover { color: #d0d0d0; }
-      html.dark .hover\:text-gray-700:hover { color: #e8e8e8; }
-      html.dark .hover\:text-gray-800:hover { color: #e8e8e8; }
+      /* Same guard as Tailwind puts on the hover: utilities themselves
+         (hoverOnlyWhenSupported), or a tap would leave these lit on a phone. */
+      @media (hover: hover) and (pointer: fine) {
+        html.dark .hover\:bg-white:hover    { background-color: #2a2a2a; }
+        html.dark .hover\:bg-gray-50:hover  { background-color: #1e1e1e; }
+        html.dark .hover\:bg-gray-100:hover { background-color: #2a2a2a; }
+        html.dark .hover\:bg-gray-200:hover { background-color: #363636; }
+        html.dark .hover\:text-gray-400:hover { color: #a0a0a0; }
+        html.dark .hover\:text-gray-500:hover { color: #a0a0a0; }
+        html.dark .hover\:text-gray-600:hover { color: #d0d0d0; }
+        html.dark .hover\:text-gray-700:hover { color: #e8e8e8; }
+        html.dark .hover\:text-gray-800:hover { color: #e8e8e8; }
+        html.dark .hover\:bg-blue-600:hover { background-color: #1a4e8a; }
+        html.dark .hover\:bg-blue-700:hover { background-color: #153f75; }
+        html.dark .hover\:bg-blue-50:hover  { background-color: #2a2a2a; }
+        html.dark .hover\:bg-blue-300:hover { background-color: #3f3f3f; }
+        html.dark .hover\:bg-red-50:hover { background-color: #3d1a1a; }
+        html.dark .hover\:bg-amber-200:hover { background-color: #92400e; }
+      }
       html.dark .nav-item.active { background-color: #2d2d2d !important; color: #e0e0e0 !important; }
       html.dark input, html.dark select, html.dark textarea {
         background-color: #1e1e1e; color: #e8e8e8; border-color: #363636;
@@ -433,8 +443,6 @@
       html.dark .bg-blue-500  { background-color: #1e5296; }
       html.dark .bg-blue-600  { background-color: #1a4e8a; }
       html.dark .bg-blue-700  { background-color: #153f75; }
-      html.dark .hover\:bg-blue-600:hover { background-color: #1a4e8a; }
-      html.dark .hover\:bg-blue-700:hover { background-color: #153f75; }
       html.dark .peer:checked ~ .peer-checked\:bg-blue-600 { background-color: #1a4e8a; }
       html.dark .peer:checked ~ .peer-checked\:bg-blue-700 { background-color: #153f75; }
       html.dark .peer:checked ~ .peer-checked\:bg-blue-900 { background-color: #0f2a50; }
@@ -448,15 +456,12 @@
       html.dark .text-blue-600 { color: #90b4d0; }
       html.dark .text-blue-500 { color: #90b4d0; }
       html.dark .text-blue-400 { color: #90b4d0; }
-      html.dark .hover\:bg-blue-50:hover  { background-color: #2a2a2a; }
-      html.dark .hover\:bg-blue-300:hover { background-color: #3f3f3f; }
       html.dark .bg-green-50  { background-color: #052e16; }
       html.dark .bg-green-100 { background-color: #064e3b; }
       html.dark .border-green-200 { border-color: #166534; }
       html.dark .text-green-700 { color: #86efac; }
       html.dark .text-green-600 { color: #86efac; }
       html.dark .bg-red-50    { background-color: #3d1a1a; }
-      html.dark .hover\:bg-red-50:hover { background-color: #3d1a1a; }
       html.dark .bg-red-100   { background-color: #7f1d1d; }
       html.dark .border-red-200  { border-color: #991b1b; }
       html.dark .text-red-700 { color: #fca5a5; }
@@ -473,7 +478,6 @@
          the warning on a feed test). Without these the fill kept its light value
          while the label turned pale amber, leaving the badge unreadable on dark. */
       html.dark .bg-amber-100     { background-color: #78350f; }
-      html.dark .hover\:bg-amber-200:hover { background-color: #92400e; }
       html.dark .text-amber-800   { color: #fcd34d; }
       html.dark .bg-purple-100    { background-color: #2e1065; }
       html.dark .text-purple-700  { color: #d8b4fe; }

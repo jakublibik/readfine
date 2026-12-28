@@ -1,6 +1,10 @@
 /** @type {import('tailwindcss').Config} */
 module.exports = {
   darkMode: 'class',
+  // hover: utilities apply only on a real pointer. A tap leaves :hover on the button
+  // until the next tap elsewhere, so on a phone its fill stayed lit after the press.
+  // The dark overrides of these utilities in base.html carry the same media query.
+  future: { hoverOnlyWhenSupported: true },
   content: [
     "./backend/app/templates/**/*.html",
     // The live landing.html is a gitignored per-instance copy; its classes must come

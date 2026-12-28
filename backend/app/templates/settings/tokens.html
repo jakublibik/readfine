@@ -28,11 +28,29 @@
     <input type="text" name="name" required maxlength="100" placeholder="e.g. My script"
            class="w-full border border-gray-300 rounded px-3 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500">
   </div>
+  {% if mcp_allowed %}
+  <div>
+    <label class="block text-sm font-medium text-gray-700 mb-1">Type</label>
+    <select name="token_type"
+            class="border border-gray-300 rounded px-2 py-1.5 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500">
+      <option value="api">API</option>
+      <option value="mcp">MCP (read, and change read, star and archive state)</option>
+    </select>
+  </div>
+  {% endif %}
   <button type="submit"
           class="px-4 py-1.5 bg-blue-600 text-white text-sm rounded hover:bg-blue-700 whitespace-nowrap">
     Generate token
   </button>
 </form>
+
+{% if mcp_allowed %}
+<p class="-mt-4 mb-8 text-xs text-gray-500">
+  An <strong>MCP</strong> token connects an AI assistant such as Claude Code or Cursor
+  (<a href="https://github.com/jakublibik/readfine/blob/master/docs/mcp.md" target="_blank" rel="noopener noreferrer" class="text-blue-600 hover:underline">setup guide</a>).
+  Whatever the assistant reads here goes to the AI provider it uses.
+</p>
+{% endif %}
 
 <!-- Token list -->
 <div id="tokens-list">

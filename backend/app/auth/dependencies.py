@@ -6,6 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.auth.scopes import SCOPE_API
 from app.auth.security import decode_access_token, hash_token
 from app.database import get_db
 from app.models.user import User
@@ -39,14 +40,52 @@ async def _get_user_by_id(user_id: int, db: AsyncSession) -> User | None:
     return user
 
 
+async def lookup_api_token(
+    raw_token: str, db: AsyncSession
+) -> tuple[ApiToken, User] | None:
+    """Find a live API token and its active owner. Writes nothing.
+
+    Kept apart from record_token_use so a caller can turn a token down (wrong
+    scope, MCP switched off) without the refused request counting as use: a
+    last_used_at bump is activity and would wake a paused account.
+    """
+    result = await db.execute(
+        select(ApiToken).where(
+            ApiToken.token_hash == hash_token(raw_token),
+            ApiToken.revoked_at == None,
+        )
+    )
+    api_token = result.scalar_one_or_none()
+    if api_token is None:
+        return None
+    user = await _get_user_by_id(api_token.user_id, db)
+    if user is None:
+        return None
+    return api_token, user
+
+
+async def record_token_use(api_token: ApiToken, db: AsyncSession) -> None:
+    """Stamp last_used_at for a token whose request was accepted.
+
+    Hourly, like touch_last_active: a polling sync client would otherwise write and
+    commit on every request. The settings page shows the date and dormancy counts
+    days, and the first use after a gap is still written.
+    """
+    now = datetime.now(timezone.utc)
+    if not api_token.last_used_at or api_token.last_used_at < now - LAST_ACTIVE_RESOLUTION:
+        api_token.last_used_at = now
+        await db.commit()
+
+
 async def _auth_by_bearer(
     credentials: HTTPAuthorizationCredentials | None, db: AsyncSession
 ) -> User | None:
     """Resolve a user from a Bearer credential: JWT first, then a hashed API token.
 
     Returns None when there is no credential or it doesn't resolve to an active
-    user. Used by the API dependency only; the web takes a session and nothing
-    else (see get_current_user).
+    user. A live token without the api scope (an MCP token) raises 403 and is not
+    recorded as used. Used by the API dependency only; the web takes a session and
+    nothing else (see get_current_user).
     """
     if not credentials:
         return None
@@ -63,26 +102,15 @@ async def _auth_by_bearer(
             return user
 
     # Then API token (hashed lookup)
-    token_hash = hash_token(token)
-    result = await db.execute(
-        select(ApiToken).where(
-            ApiToken.token_hash == token_hash,
-            ApiToken.revoked_at == None,
-        )
-    )
-    api_token = result.scalar_one_or_none()
-    if api_token:
-        user = await _get_user_by_id(api_token.user_id, db)
-        if user:
-            # Hourly, like touch_last_active: a polling sync client would otherwise
-            # write and commit on every request. The settings page shows the date and
-            # dormancy counts days, and the first use after a gap is still written.
-            now = datetime.now(timezone.utc)
-            if not api_token.last_used_at or api_token.last_used_at < now - LAST_ACTIVE_RESOLUTION:
-                api_token.last_used_at = now
-                await db.commit()
-            return user
-    return None
+    found = await lookup_api_token(token, db)
+    if found is None:
+        return None
+    api_token, user = found
+    if SCOPE_API not in api_token.scopes:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN,
+                            detail="This token is not valid for the REST API")
+    await record_token_use(api_token, db)
+    return user
 
 
 async def get_current_user(

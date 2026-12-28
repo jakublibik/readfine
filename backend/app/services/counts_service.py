@@ -15,7 +15,7 @@ row in the folder's list; summing would count them twice.
 """
 from dataclasses import dataclass, field
 
-from sqlalchemy import select
+from sqlalchemy import func, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.article import Article, UserArticleState
@@ -70,30 +70,35 @@ async def sidebar_counts(
     fold stories. Every other counter counts rows as its list draws them, which is
     one per story unless the reader has the feature off.
     """
-    rows_drawn = row_count(story_dedup != DEDUP_OFF)
+    collapsing = story_dedup != DEDUP_OFF
     uas_join = (UserArticleState.article_id == Article.id) & (UserArticleState.user_id == user_id)
     uf_join = (UserFeed.feed_id == Article.feed_id) & (UserFeed.user_id == user_id)
     visible = visible_article_clause()
     unread = unread_clause()
     c = SidebarCounts()
 
-    # All articles, by folder in the same pass: the subscription join gives both.
-    def _subscribed(*cols):
-        return (
-            select(*cols).select_from(Article)
-            .join(UserFeed, uf_join)
-            .outerjoin(UserArticleState, uas_join)
-        )
+    def _both(collapse: bool):
+        """Total and unread as two columns of one pass, instead of a query each."""
+        return row_count(collapse), row_count(collapse, where=unread)
 
-    c.nav_total = await db.scalar(_subscribed(rows_drawn).where(visible)) or 0
-    c.nav_unread = await db.scalar(_subscribed(rows_drawn).where(visible, unread)) or 0
-    c.folder_total_counts = dict((await db.execute(
-        _subscribed(UserFeed.folder_id, rows_drawn).where(visible).group_by(UserFeed.folder_id)
-    )).all())
-    c.folder_unread_counts = dict((await db.execute(
-        _subscribed(UserFeed.folder_id, rows_drawn).where(visible, unread)
-        .group_by(UserFeed.folder_id)
-    )).all())
+    # All articles and every folder in one pass over the subscriptions. The grand
+    # total is its own grouping set rather than a sum of the folders, because a story
+    # in two folders is one row in All but one row in each folder. grouping() tells
+    # that set's row apart from the folder_id NULL one, which is feeds outside a folder.
+    is_all = func.grouping(UserFeed.folder_id)
+    for folder_id, whole, total, unread_n in (await db.execute(
+        select(UserFeed.folder_id, is_all, *_both(collapsing))
+        .select_from(Article)
+        .join(UserFeed, uf_join)
+        .outerjoin(UserArticleState, uas_join)
+        .where(visible)
+        .group_by(func.grouping_sets(tuple_(UserFeed.folder_id), tuple_()))
+    )).all():
+        if whole:
+            c.nav_total, c.nav_unread = total, unread_n
+        else:
+            c.folder_total_counts[folder_id] = total
+            c.folder_unread_counts[folder_id] = unread_n
 
     # Starred, archived and saved don't fold (collapses_stories), so these count
     # articles. They are anchored on the reader's own state rows, not on a
@@ -120,24 +125,26 @@ async def sidebar_counts(
 
     # Labeled: the list's own clause, which also counts an article with two labels
     # once even when nothing folds.
-    has_label = labeled_clause(user_id)
-    labeled = select(rows_drawn).select_from(Article).outerjoin(UserArticleState, uas_join)
-    c.nav_labeled = await db.scalar(labeled.where(visible, has_label)) or 0
-    c.nav_unread_labeled = await db.scalar(labeled.where(visible, has_label, unread)) or 0
+    labeled = (await db.execute(
+        select(*_both(collapsing)).select_from(Article)
+        .outerjoin(UserArticleState, uas_join)
+        .where(visible, labeled_clause(user_id))
+    )).one()
+    c.nav_labeled, c.nav_unread_labeled = (n or 0 for n in labeled)
 
     if feed_ids:
-        per_feed = (
-            select(Article.feed_id, row_count(False)).select_from(Article)
+        for feed_id, total, unread_n in (await db.execute(
+            select(Article.feed_id, *_both(False)).select_from(Article)
             .outerjoin(UserArticleState, uas_join)
             .where(Article.feed_id.in_(feed_ids), visible)
             .group_by(Article.feed_id)
-        )
-        c.feed_total_counts = dict((await db.execute(per_feed)).all())
-        c.feed_unread_counts = dict((await db.execute(per_feed.where(unread))).all())
+        )).all():
+            c.feed_total_counts[feed_id] = total
+            c.feed_unread_counts[feed_id] = unread_n
 
     if label_ids:
-        per_label = (
-            select(ArticleLabel.label_id, rows_drawn).select_from(ArticleLabel)
+        for label_id, total, unread_n in (await db.execute(
+            select(ArticleLabel.label_id, *_both(collapsing)).select_from(ArticleLabel)
             .join(Article, Article.id == ArticleLabel.article_id)
             .outerjoin(UserArticleState, uas_join)
             .where(
@@ -146,9 +153,9 @@ async def sidebar_counts(
                 visible,
             )
             .group_by(ArticleLabel.label_id)
-        )
-        c.label_counts = dict((await db.execute(per_label)).all())
-        c.label_unread_counts = dict((await db.execute(per_label.where(unread))).all())
+        )).all():
+            c.label_counts[label_id] = total
+            c.label_unread_counts[label_id] = unread_n
 
     return c
 

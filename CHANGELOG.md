@@ -12,6 +12,29 @@ The app shows this file at `/changelog`, with the `### Upgrade notes` sections f
 
 ## [Unreleased]
 
+### Upgrade notes
+
+- MCP access is off after the update. Turn it on in **Admin → Settings**, for admins only or for everyone.
+- The privacy policy has a new paragraph about apps connected over MCP. To move its "Last updated" date, save the legal details in **Admin → Settings** again.
+
+### Added
+
+- You can connect an AI assistant such as Claude Code or Cursor to Readfine over MCP, if your admin allows it. It can search and read your articles, look at your feeds, filters, saved searches, reading stats and interest profile, and mark articles read or unread when you ask. Try "what mattered in my feeds this week" or "which feeds do I never read". Create a token of the type **MCP** in **Settings → Tokens** and follow the [setup guide](https://github.com/jakublibik/readfine/blob/master/docs/mcp.md). Whatever the assistant reads goes to the AI provider it uses, and the privacy policy now says so. Existing API tokens work as before and can't be used for MCP.
+
+### Changed
+
+- The unread and total counts in the sidebar load about three times faster on accounts with many articles, and the count above an article list about twice as fast. The sidebar refreshes them after every article you open.
+
+### Fixed
+
+- AI summaries, context and chat no longer end in an HTTP 504 error when the model takes longer than a minute. The answer is generated in the background and appears when it is done. If a summary fails, you see the reason instead of a spinner that waits for the next attempt.
+- AI chat over an article keeps every message when you send another one before the last answer arrives, for example from a second tab. Clearing the chat while an answer is on its way now really clears it, and text you type while waiting stays in the box.
+- Removing a star no longer hangs while the summary of that article is being generated.
+- Feeds are no longer switched off after a few hours of HTTP 503 (service unavailable) answers, which YouTube sends in waves. They now get the same patience as feeds whose site refuses requests: the first retry comes after 15 minutes, later ones less often, and the feed is switched off only after about four days of nothing but refusals. Feeds already switched off have to be turned back on, by an admin with **Reset errors** in **Admin → Feeds** or by saving the feed's settings.
+- On a phone, buttons no longer stay highlighted after you tap them. The refresh button in the bottom bar spins while the list loads.
+- Double-clicking **Generate briefing** in Catch me up no longer shows a "too many requests" error.
+- Stopping or updating the Docker containers shuts the app down properly. Before, the app never got the signal to stop and Docker killed it after a timeout, which could cut off work in progress and lose the last minute of traffic statistics.
+
 ## [0.23.0] - 2026-12-13
 
 ### Upgrade notes

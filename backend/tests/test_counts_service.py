@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 import pytest_asyncio
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from app.config import settings as app_settings
@@ -158,6 +159,24 @@ async def test_the_numbers_themselves(pg, reader):
     assert off.folder_total_counts[folder.id] == 3
     # Two labels on one article are still one row.
     assert off.nav_labeled == 2
+
+
+async def test_a_story_across_two_folders_is_one_row_in_all(pg, reader):
+    """All is its own grouping set, not the folders added up: a story with an article
+    in a folder and one outside it is a row in each of the two, and one row in All."""
+    user, folder, feeds, labels = reader
+    a, _, loose = feeds
+    story_id = await pg.scalar(
+        select(Article.story_id).where(Article.feed_id == a.id, Article.story_id.is_not(None))
+    )
+    await _article(pg, loose, story_id=story_id)
+
+    c = await sidebar_counts(pg, user.id, feed_ids=[], label_ids=[],
+                             story_dedup=DEDUP_COLLAPSE)
+    assert c.nav_total == 4
+    assert c.folder_total_counts[folder.id] == 2
+    assert c.folder_total_counts[None] == 3
+    assert (c.nav_unread, c.nav_total) == await view_badge(user, pg, story_dedup=DEDUP_COLLAPSE)
 
 
 async def test_mark_read_total_counts_the_view_it_marked(pg, reader):

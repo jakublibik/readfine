@@ -44,6 +44,7 @@ from app.fetcher.redirects import adopt_permanent_url
 # FETCH_ERROR_DISABLE_THRESHOLD is re-exported: the scheduler and tests import it from here.
 from app.fetcher.failure import (  # noqa: F401
     FETCH_ERROR_DISABLE_THRESHOLD,
+    failure_reason,
     mark_fetch_success,
     record_fetch_failure,
 )
@@ -143,6 +144,7 @@ def cooldown_until(feed: Feed, now: datetime) -> datetime | None:
     Refresh is explicitly asking to find out, and may well get through. Any deadline the
     host really did state — a ``Retry-After`` or a ``RateLimit-*`` reset — is armed on the
     host throttle by ``arm_host_cooldown`` as well, so it still gates manual fetches here.
+    The exception is a 503, whose ``Retry-After`` defers only the feed's scheduled fetches.
     """
     candidates = []
     blocked = (feed.block_count or 0) > 0
@@ -269,7 +271,10 @@ async def fetch_feed(
 
     except Exception as exc:
         await db.rollback()
-        logger.error("Error fetching feed %d (%s): %s", feed_id, redact_url(feed_url), exc)
+        logger.error(
+            "Error fetching feed %d (%s): %s",
+            feed_id, redact_url(feed_url), failure_reason(exc, feed_url),
+        )
         await record_fetch_failure(
             db, exc, feed_id=feed_id, feed_url=feed_url, feed_block_count=block_count
         )

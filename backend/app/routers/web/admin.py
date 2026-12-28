@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import require_admin
+from app.auth.scopes import MCP_ACCESS_VALUES
 from app.config import settings as app_config
 from app.database import get_db
 from app.fetcher import host_throttle
@@ -299,6 +300,11 @@ async def admin_settings_save(
         "feedback_enabled": form.get("feedback_enabled") == "true",
         "briefing_extra_recipients_enabled": form.get("briefing_extra_recipients_enabled") == "true",
         "traffic_stats_enabled": form.get("traffic_stats_enabled") == "true",
+        # A value off the list (a tampered POST) keeps what was there.
+        "mcp_access": (
+            form.get("mcp_access") if form.get("mcp_access") in MCP_ACCESS_VALUES
+            else s.mcp_access
+        ),
         "legal_operator_name": form.get("legal_operator_name", "").strip() or None,
         "legal_contact_email": form.get("legal_contact_email", "").strip() or None,
         "legal_jurisdiction": form.get("legal_jurisdiction", "").strip() or None,

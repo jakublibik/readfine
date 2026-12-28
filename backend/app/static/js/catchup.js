@@ -332,6 +332,11 @@
     if (spinner) spinner.classList.toggle('hidden', !visible);
   }
 
+  // The second click of a double click: the first has already started the digest, and
+  // this one would only run into the rate limit and report an error over it.
+  var _DOUBLE_CLICK_MS = 1000;
+  var _lastGenerateAt = -Infinity;
+
   document.body.addEventListener('htmx:beforeRequest', function (e) {
     var elt = e.detail.elt;
     if (!elt) return;
@@ -342,6 +347,12 @@
         e.preventDefault();
       }
     } else if (elt.id === 'catchup-form') {
+      var now = performance.now();
+      if (now - _lastGenerateAt < _DOUBLE_CLICK_MS) {
+        e.preventDefault();
+        return;
+      }
+      _lastGenerateAt = now;
       setSpinner(true);
       scrollToResult();
     }

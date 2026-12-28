@@ -5,6 +5,16 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 
+@pytest.fixture(autouse=True)
+def job_session(mock_db):
+    """The AI work runs in a session of its own; here it is the same mock."""
+    session = MagicMock()
+    session.__aenter__ = AsyncMock(return_value=mock_db)
+    session.__aexit__ = AsyncMock(return_value=False)
+    with patch("app.routers.web.app.ai._job_session", return_value=session):
+        yield
+
+
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
 def make_article(**kwargs):
@@ -276,7 +286,7 @@ class TestHtmxAiChatEndpoint:
     def test_successful_chat_returns_html_with_messages(self, client, mock_db):
         # chat=None → endpoint creates new ArticleAiChat (real class, no DB needed)
         self._setup_db(mock_db,
-            scalars=[True, make_settings(), None],
+            scalars=[True, make_settings(), chat := make_chat(), chat],
             article=make_article())
         with (
             patch("app.routers.web.app.ai.normalize_content",
@@ -297,7 +307,7 @@ class TestHtmxAiChatEndpoint:
 
     def test_include_article_unchecked_passes_none_ctx(self, client, mock_db):
         self._setup_db(mock_db,
-            scalars=[True, make_settings(), None],
+            scalars=[True, make_settings(), chat := make_chat(), chat],
             article=make_article())
         captured = {}
         async def fake_chat(messages, article_content, client, provider, model):
@@ -321,7 +331,7 @@ class TestHtmxAiChatEndpoint:
         ]
         existing_chat = make_chat(messages=existing)
         self._setup_db(mock_db,
-            scalars=[True, make_settings(), existing_chat],
+            scalars=[True, make_settings(), existing_chat, existing_chat],
             article=make_article())
 
         with (
@@ -362,7 +372,7 @@ class TestHtmxAiChatEndpoint:
 
     def test_always_uses_quality_tier(self, client, mock_db):
         self._setup_db(mock_db,
-            scalars=[True, make_settings(), None],
+            scalars=[True, make_settings(), chat := make_chat(), chat],
             article=make_article())
         captured = {}
         async def fake_get_client(user_id, tier, db):
@@ -372,7 +382,7 @@ class TestHtmxAiChatEndpoint:
         with (
             patch("app.services.ai_service.get_ai_client", side_effect=fake_get_client),
             patch("app.services.ai_service.chat_with_article",
-                  new=AsyncMock(return_value="answer")),
+                  new=AsyncMock(return_value=("answer", 10, 5))),
         ):
             resp = client.post(
                 "/htmx/articles/10/ai-chat",
