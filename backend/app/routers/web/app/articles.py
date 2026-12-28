@@ -1585,13 +1585,17 @@ async def htmx_toggle_star(
     else:
         # Unstarred — cancel a not-yet-run summary job so a mis-click doesn't
         # produce (and bill) a summary via the debounce task or the batch worker.
+        # A job already running is locked until the model answers, which can take
+        # minutes. It is passed over: its call is paid for either way.
         await db.execute(
-            sa_delete(ArticleAiJob).where(
-                ArticleAiJob.article_id == article_id,
-                ArticleAiJob.user_id == user.id,
-                ArticleAiJob.operation == "summary",
-                ArticleAiJob.status == "pending",
-            )
+            sa_delete(ArticleAiJob).where(ArticleAiJob.id.in_(
+                select(ArticleAiJob.id).where(
+                    ArticleAiJob.article_id == article_id,
+                    ArticleAiJob.user_id == user.id,
+                    ArticleAiJob.operation == "summary",
+                    ArticleAiJob.status == "pending",
+                ).with_for_update(skip_locked=True)
+            ))
         )
         await db.commit()
 

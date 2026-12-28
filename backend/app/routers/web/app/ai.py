@@ -76,6 +76,36 @@ def _parse_chat_history(raw: str) -> list[dict]:
     ]
 
 
+async def _chat_row(user_id: int, article_id: int, db: AsyncSession) -> ArticleAiChat:
+    """The reader's chat over the article, created if there is none, locked and freshly
+    read. Hold it only to write: a model call can take minutes, and another message or
+    a Clear may come in meanwhile."""
+    from sqlalchemy.dialects.postgresql import insert as pg_insert
+    await db.execute(
+        pg_insert(ArticleAiChat)
+        .values(user_id=user_id, article_id=article_id, messages=[],
+                updated_at=datetime.now(timezone.utc))
+        .on_conflict_do_nothing(index_elements=["user_id", "article_id"])
+    )
+    return await db.scalar(
+        select(ArticleAiChat).where(
+            ArticleAiChat.user_id == user_id,
+            ArticleAiChat.article_id == article_id,
+        )
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+
+
+def _add_exchange(chat: ArticleAiChat, question: str, answer: str) -> None:
+    """Append one question and answer to what the chat holds now."""
+    chat.messages = [  # reassigned, or SQLAlchemy misses the JSONB change
+        *(chat.messages or []),
+        {"role": "user", "content": question},
+        {"role": "assistant", "content": answer},
+    ][-_CHAT_MAX_MESSAGES:]
+
+
 def _chat_macros():
     """Macro module for the chat panel — the same source article_detail.html and
     main.html draw the panel from, so sending a message can't reshape it."""
@@ -506,21 +536,8 @@ async def _general_chat_reply_in(
         current_messages = current_messages[-_CHAT_MAX_MESSAGES:]
 
     if art_id is not None:
-        chat_record = await db.scalar(
-            select(ArticleAiChat).where(
-                ArticleAiChat.user_id == user_id,
-                ArticleAiChat.article_id == art_id,
-            )
-        )
-        if chat_record is None:
-            chat_record = ArticleAiChat(user_id=user_id, article_id=art_id, messages=[])
-            db.add(chat_record)
-        saved = list(chat_record.messages or [])
-        saved.append({"role": "user", "content": msg_text})
-        saved.append({"role": "assistant", "content": response_text})
-        if len(saved) > _CHAT_MAX_MESSAGES:
-            saved = saved[-_CHAT_MAX_MESSAGES:]
-        chat_record.messages = saved
+        chat_record = await _chat_row(user_id, art_id, db)
+        _add_exchange(chat_record, msg_text, response_text)
         chat_record.total_input_tokens = (chat_record.total_input_tokens or 0) + in_tok
         chat_record.total_output_tokens = (chat_record.total_output_tokens or 0) + out_tok
         chat_record.updated_at = datetime.now(timezone.utc)
@@ -599,15 +616,11 @@ async def _article_chat_reply_in(
     msg_text: str, use_article: bool,
 ) -> str:
     article_id = article.id
-    chat = await db.scalar(
-        select(ArticleAiChat).where(
-            ArticleAiChat.user_id == user_id,
-            ArticleAiChat.article_id == article_id,
-        )
-    )
-    if chat is None:
-        chat = ArticleAiChat(user_id=user_id, article_id=article_id, messages=[])
-        db.add(chat)
+    # Committed before the model call, which releases the lock and lets a Clear during
+    # the first answer find a row to mark.
+    chat = await _chat_row(user_id, article_id, db)
+    await db.commit()
+    seen_at = chat.updated_at
 
     current_messages: list[dict] = list(chat.messages or [])
     current_messages.append({"role": "user", "content": msg_text})
@@ -636,16 +649,17 @@ async def _article_chat_reply_in(
                 error=_ai_chat_error_message(exc), article_title=title,
             )
 
-    current_messages.append({"role": "assistant", "content": response_text})
-    if len(current_messages) > _CHAT_MAX_MESSAGES:
-        current_messages = current_messages[-_CHAT_MAX_MESSAGES:]
-    chat.messages = current_messages  # reassign — SQLAlchemy JSONB change tracking
+    chat = await _chat_row(user_id, article_id, db)
+    # Empty and touched since the question was asked: the reader cleared the chat, and
+    # the late answer must not bring it back. The tokens are spent all the same.
+    if chat.messages or chat.updated_at == seen_at:
+        _add_exchange(chat, msg_text, response_text)
     chat.total_input_tokens = (chat.total_input_tokens or 0) + in_tok
     chat.total_output_tokens = (chat.total_output_tokens or 0) + out_tok
     chat.updated_at = datetime.now(timezone.utc)
     await db.commit()
 
-    return _render_chat_area(article_id, current_messages, use_article, article_title=title)
+    return _render_chat_area(article_id, chat.messages, use_article, article_title=title)
 
 
 @router.delete("/htmx/articles/{article_id}/ai-chat", response_class=HTMLResponse)

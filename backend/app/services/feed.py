@@ -932,17 +932,20 @@ async def unsubscribe(user: User, user_feed_id: int, db: AsyncSession) -> ScopeC
     # A job still queued would score the article afterwards, write a fresh state
     # row and run the AI filters on it, which can label or star an article the
     # user just let go of. What they keep still has its state row; that is the
-    # one case the job stays for.
+    # one case the job stays for. A running job is locked for as long as the model
+    # takes, so it is passed over rather than waited for.
     await db.execute(
-        delete(ArticleAiJob).where(
-            ArticleAiJob.user_id == user.id,
-            ArticleAiJob.status == "pending",
-            ArticleAiJob.article_id.in_(article_ids_subq),
-            ~exists().where(
-                UserArticleState.user_id == user.id,
-                UserArticleState.article_id == ArticleAiJob.article_id,
-            ),
-        )
+        delete(ArticleAiJob).where(ArticleAiJob.id.in_(
+            select(ArticleAiJob.id).where(
+                ArticleAiJob.user_id == user.id,
+                ArticleAiJob.status == "pending",
+                ArticleAiJob.article_id.in_(article_ids_subq),
+                ~exists().where(
+                    UserArticleState.user_id == user.id,
+                    UserArticleState.article_id == ArticleAiJob.article_id,
+                ),
+            ).with_for_update(skip_locked=True)
+        ))
     )
 
     # 2. Delete the subscription, and the user's labels on what it alone gave them

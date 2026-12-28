@@ -4173,6 +4173,37 @@ document.body.addEventListener('htmx:confirm', function (e) {
 (function () {
   var _chatPending = {};
 
+  // What the reader typed while an answer was on its way. The answer replaces the whole
+  // panel, input included, so the draft is taken out before the swap and put back after.
+  var _chatDrafts = {};
+
+  function _chatAreaKey(target) {
+    if (!target || !target.id) return null;
+    if (target.id === 'general-chat-area') return 'general';
+    return target.id.indexOf('chat-area-') === 0 ? target.id.replace('chat-area-', '') : null;
+  }
+
+  document.body.addEventListener('htmx:beforeSwap', function (e) {
+    var key = _chatAreaKey(e.detail.target);
+    if (!key) return;
+    delete _chatDrafts[key];
+    // Nothing on its way: this is Clear, which empties the input as well.
+    if (!_chatPending[key]) return;
+    var input = document.getElementById(key === 'general' ? 'general-chat-input' : 'chat-input-' + key);
+    if (input && input.value.trim()) _chatDrafts[key] = input.value;
+  });
+
+  function _takeChatDraft(key) {
+    var draft = _chatDrafts[key] || '';
+    delete _chatDrafts[key];
+    return draft;
+  }
+
+  // A message that failed goes back into the input, above anything typed since.
+  function _unsentText(message, draft) {
+    return draft.trim() ? message + '\n' + draft : message;
+  }
+
   function _escHtml(s) {
     return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
   }
@@ -4360,7 +4391,8 @@ document.body.addEventListener('htmx:confirm', function (e) {
     var newArea = document.getElementById('chat-area-' + articleId);
     if (!newArea) return;
     var input = document.getElementById('chat-input-' + articleId);
-    if (input) input.value = '';
+    var draft = _takeChatDraft(articleId);
+    if (input) input.value = draft;
     scrollChatToBottom(newArea);
     attachChatKeydown(newArea);
 
@@ -4371,7 +4403,7 @@ document.body.addEventListener('htmx:confirm', function (e) {
     if (input) input.focus();
     var pending = _chatPending[articleId];
     if (pending) {
-      if (newArea.querySelector('.text-red-500') && input) { input.value = pending; input.focus(); }
+      if (newArea.querySelector('.text-red-500') && input) { input.value = _unsentText(pending, draft); input.focus(); }
       delete _chatPending[articleId];
     }
   });
@@ -4508,7 +4540,8 @@ document.body.addEventListener('htmx:confirm', function (e) {
     var newArea = document.getElementById('general-chat-area');
     if (!newArea) return;
     var input = document.getElementById('general-chat-input');
-    if (input) input.value = '';
+    var draft = _takeChatDraft('general');
+    if (input) input.value = draft;
     var msgs = document.getElementById('general-chat-messages');
     if (msgs) {
       requestAnimationFrame(function () {
@@ -4522,7 +4555,7 @@ document.body.addEventListener('htmx:confirm', function (e) {
     if (input) input.focus();
     var pending = _chatPending['general'];
     if (pending) {
-      if (newArea.querySelector('.text-red-500') && input) { input.value = pending; input.focus(); }
+      if (newArea.querySelector('.text-red-500') && input) { input.value = _unsentText(pending, draft); input.focus(); }
       delete _chatPending['general'];
     }
     var hist = document.getElementById('general-chat-history');
@@ -4608,7 +4641,7 @@ document.body.addEventListener('htmx:confirm', function (e) {
     var pending = _chatPending[key];
     if (pending) {
       var input = document.getElementById(inputId);
-      if (input) { input.value = pending; input.focus(); }
+      if (input) { input.value = _unsentText(pending, input.value); input.focus(); }
       delete _chatPending[key];
     }
     return !!area;

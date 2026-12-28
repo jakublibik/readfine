@@ -28,6 +28,8 @@ The app shows this file at `/changelog`, with the `### Upgrade notes` sections f
 ### Fixed
 
 - AI summaries, context and chat no longer end in an HTTP 504 error when the model takes longer than a minute. The answer is generated in the background and appears when it is done. If a summary fails, you see the reason instead of a spinner that waits for the next attempt.
+- AI chat over an article keeps every message when you send another one before the last answer arrives, for example from a second tab. Clearing the chat while an answer is on its way now really clears it, and text you type while waiting stays in the box.
+- Removing a star no longer hangs while the summary of that article is being generated.
 - Feeds are no longer switched off after a few hours of HTTP 503 (service unavailable) answers, which YouTube sends in waves. They now get the same patience as feeds whose site refuses requests: the first retry comes after 15 minutes, later ones less often, and the feed is switched off only after about four days of nothing but refusals. Feeds already switched off have to be turned back on, by an admin with **Reset errors** in **Admin → Feeds** or by saving the feed's settings.
 - On a phone, buttons no longer stay highlighted after you tap them. The refresh button in the bottom bar spins while the list loads.
 - Double-clicking **Generate briefing** in Catch me up no longer shows a "too many requests" error.
