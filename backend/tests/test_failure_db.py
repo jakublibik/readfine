@@ -127,6 +127,14 @@ class TestBlockTierWrites:
         assert feed.status == "disabled"
         assert feed.block_count == BLOCK_DISABLE_THRESHOLD + 1
 
+    async def test_a_run_of_503s_outlasts_the_error_threshold(self, pg):
+        feed = await _feed(pg, status="active", fetch_error_count=0, block_count=0)
+        for _ in range(BLOCK_DISABLE_THRESHOLD):
+            await _fail(pg, feed, _http_error(503))
+        assert (feed.status, feed.fetch_error_count) == ("active", 0)
+        await _fail(pg, feed, _http_error(503))
+        assert feed.status == "disabled"
+
     async def test_block_defers_the_feed(self, pg):
         feed = await _feed(pg, status="active", block_count=0)
         before = datetime.now(timezone.utc)

@@ -144,6 +144,7 @@ def cooldown_until(feed: Feed, now: datetime) -> datetime | None:
     Refresh is explicitly asking to find out, and may well get through. Any deadline the
     host really did state — a ``Retry-After`` or a ``RateLimit-*`` reset — is armed on the
     host throttle by ``arm_host_cooldown`` as well, so it still gates manual fetches here.
+    The exception is a 503, whose ``Retry-After`` defers only the feed's scheduled fetches.
     """
     candidates = []
     blocked = (feed.block_count or 0) > 0
