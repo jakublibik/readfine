@@ -15,7 +15,7 @@ The app shows this file at `/changelog`, with the `### Upgrade notes` sections f
 ### Upgrade notes
 
 - MCP access is off after the update. Turn it on in **Admin → Settings**, for admins only or for everyone.
-- The privacy policy has a new paragraph about apps connected over MCP. To move its "Last updated" date, save the legal details in **Admin → Settings** again.
+- The privacy policy has a new paragraph about apps connected over MCP. To move its "Last updated" date, change one of the legal details in **Admin → Settings**, save, then change it back and save again.
 
 ### Added
 
@@ -39,7 +39,7 @@ The app shows this file at `/changelog`, with the `### Upgrade notes` sections f
 
 ### Upgrade notes
 
-- The privacy policy text changed (see Fixed). To move its "Last updated" date, save the legal details in **Admin → Settings** again.
+- The privacy policy text changed (see Fixed). To move its "Last updated" date, change one of the legal details in **Admin → Settings**, save, then change it back and save again.
 
 ### Added
 
