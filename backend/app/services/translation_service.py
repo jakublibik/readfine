@@ -544,6 +544,10 @@ class _BatchRun:
             return
         if len(jobs) == 1:
             reason = "reply was cut off" if answer.truncated else "no usable translation in the reply"
+            # The reason alone does not say whether the model refused, broke the JSON
+            # or answered at length.
+            logger.warning("translation: unusable reply article=%d model=%s: %.300r",
+                           jobs[0].article_id, self.model, answer.text)
             self._fail(missing, ValueError(reason), banner=False)
         else:
             # Strictly smaller than this batch either way, so the recursion ends.
