@@ -44,7 +44,10 @@ services:
     build: .
     # Mirror production exactly (single worker, no uvicorn access log, migrations
     # on start) so staging exercises the same runtime — that's the whole point.
-    command: sh -c "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1 --no-access-log"
+    command: sh -c "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 1 --no-access-log --timeout-graceful-shutdown 10"
+    # Up to 10 s for open requests (an AI answer holds one for 20), then the app's own
+    # cleanup. Docker's default of 10 s would kill it before that.
+    stop_grace_period: 30s
     env_file: .env.staging
     restart: unless-stopped
     logging: *default-logging
