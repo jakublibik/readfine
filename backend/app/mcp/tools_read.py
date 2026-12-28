@@ -539,7 +539,9 @@ A read here is engagement, not the read flag: scrolling past or mark-all-read do
 not count.
 Old articles nobody read are deleted while read ones are kept longer, so the period
 is cut to how long this instance keeps articles: `days` in the answer is the period
-actually used. Say so if it is shorter than what the reader asked about."""
+actually used. Say so if it is shorter than what the reader asked about.
+Starred, archived and saved articles are kept for good; list_articles still finds
+them, whatever their age."""
 
 _WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 

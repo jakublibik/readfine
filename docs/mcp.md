@@ -21,6 +21,9 @@ work again once it is back on.
 In **Settings → Tokens**, pick the type **MCP** and generate a token. It is shown only once. If
 the type isn't offered, MCP is not switched on for your account.
 
+The type also mentions starring and archiving. There are no tools for those yet, but tokens you
+create now will be able to use them once they are added.
+
 An MCP token works only for MCP, and an ordinary API token doesn't work here. To cut an assistant
 off, revoke its token on the same page.
 
@@ -116,6 +119,13 @@ These sign in with OAuth, which Readfine doesn't support yet.
 Reading an article this way doesn't mark it read. Marking one read through an assistant doesn't
 count as you having read it, so it leaves your interest profile alone. It also leaves the other
 sources of the same story as they are.
+
+Two limits to know about:
+
+- Reading stats go back only as far as the instance keeps articles, because older unread ones are
+  deleted. Starred, archived and saved articles stay, and the assistant can still find them.
+- A search that takes longer than 10 seconds is stopped, and the assistant is told to narrow it
+  down. This mostly happens with very common words.
 
 ## Privacy and safety
 
