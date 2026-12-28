@@ -15,7 +15,7 @@ import re
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, Form, Request
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import get_current_user
@@ -58,6 +58,18 @@ async def service_worker() -> FileResponse:
         media_type="text/javascript",
         headers=_NO_CACHE,
     )
+
+
+# Browsers, crawlers and iOS ask for these at the root whatever the page links to.
+@router.get("/favicon.ico", include_in_schema=False)
+async def favicon() -> RedirectResponse:
+    return RedirectResponse("/static/favicon.svg", status_code=301)
+
+
+@router.get("/apple-touch-icon.png", include_in_schema=False)
+@router.get("/apple-touch-icon-precomposed.png", include_in_schema=False)
+async def apple_touch_icon() -> RedirectResponse:
+    return RedirectResponse("/static/apple-touch-icon.png", status_code=301)
 
 
 # ── Share target ──────────────────────────────────────────────────────────────
