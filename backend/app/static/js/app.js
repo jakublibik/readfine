@@ -3714,9 +3714,22 @@ document.body.addEventListener('htmx:confirm', function (e) {
 
   // Bottom bar refresh button
   document.addEventListener('click', function (e) {
-    if (!e.target.closest('#mobile-bottom-refresh-btn')) return;
+    var btn = e.target.closest('#mobile-bottom-refresh-btn');
+    if (!btn) return;
     var url = _activeNavGet || '/htmx/articles';
-    htmx.ajax('GET', url, { target: '#article-list', swap: 'innerHTML' });
+    // The icon spins while the list loads and always finishes its turn: a quick load
+    // that brings nothing new would otherwise look like a tap that did nothing.
+    var icon = btn.querySelector('svg');
+    icon.onanimationiteration = null;
+    icon.classList.add('animate-spin');
+    function stopAfterTurn() {
+      icon.onanimationiteration = function () {
+        icon.onanimationiteration = null;
+        icon.classList.remove('animate-spin');
+      };
+    }
+    htmx.ajax('GET', url, { target: '#article-list', swap: 'innerHTML' })
+      .then(stopAfterTurn, stopAfterTurn);
   });
 
   // Quicklink click: navigate to Labels/All articles or Starred
