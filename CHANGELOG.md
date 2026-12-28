@@ -27,6 +27,8 @@ The app shows this file at `/changelog`, with the `### Upgrade notes` sections f
 
 ### Fixed
 
+- AI summaries, context and chat no longer end in an HTTP 504 error when the model takes longer than a minute. The answer is generated in the background and appears when it is done. If a summary fails, you see the reason instead of a spinner that waits for the next attempt.
+- Double-clicking **Generate briefing** in Catch me up no longer shows a "too many requests" error.
 - Stopping or updating the Docker containers shuts the app down properly. Before, the app never got the signal to stop and Docker killed it after a timeout, which could cut off work in progress and lose the last minute of traffic statistics.
 
 ## [0.23.0] - 2026-12-13

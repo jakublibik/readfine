@@ -5,6 +5,16 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 
+@pytest.fixture(autouse=True)
+def job_session(mock_db):
+    """The AI work runs in a session of its own; here it is the same mock."""
+    session = MagicMock()
+    session.__aenter__ = AsyncMock(return_value=mock_db)
+    session.__aexit__ = AsyncMock(return_value=False)
+    with patch("app.routers.web.app.ai._job_session", return_value=session):
+        yield
+
+
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
 def make_article(**kwargs):

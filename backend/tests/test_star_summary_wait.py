@@ -221,6 +221,19 @@ async def test_the_button_does_not_wait(pg, model, spawned):
     assert (text, error) == ("The summary", None)
 
 
+async def test_the_button_does_not_wait_out_a_backoff(pg, model, spawned):
+    from datetime import datetime, timedelta, timezone
+    user, article = await _setup(pg, content=FULL)
+    pg.add(ArticleAiJob(
+        article_id=article.id, user_id=user.id, operation="summary", status="pending",
+        retry_count=1, next_retry_at=datetime.now(timezone.utc) + timedelta(hours=1)))
+    await pg.flush()
+    text, _, error = await summaries.run_summary_on_demand(article, user.id, pg)
+
+    assert (text, error) == ("The summary", None)
+    assert (await _job(pg, user, article)).next_retry_at is None
+
+
 @pytest.mark.parametrize("extract,url", [(False, "https://ex.invalid/a"), (True, None), (True, "")])
 async def test_nothing_to_wait_for_runs_at_once(pg, model, spawned, extract, url):
     user, article = await _setup(pg, content=FULL, extract=extract, url=url)

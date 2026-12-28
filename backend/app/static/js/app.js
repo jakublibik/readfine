@@ -4548,6 +4548,12 @@ document.body.addEventListener('htmx:confirm', function (e) {
     var artMatch = postUrl.match(/articles\/(\d+)\/ai-chat/);
     var isGeneral = postUrl === '/htmx/ai-chat';
     if (!artMatch && !isGeneral) return;
+    // The last answer is still on its way, handed over to a poll (ai_handoff.py). The
+    // message stays in the box until then, as it does while the request itself runs.
+    if (document.querySelector('[data-chat-post="' + postUrl + '"]')) {
+      e.preventDefault();
+      return;
+    }
     var key     = artMatch ? artMatch[1] : 'general';
     var inputId = artMatch ? 'chat-input-' + artMatch[1] : 'general-chat-input';
     var msgsId  = artMatch ? 'chat-messages-' + artMatch[1] : 'general-chat-messages';
@@ -4571,7 +4577,7 @@ document.body.addEventListener('htmx:confirm', function (e) {
   // Returns whether the failure was actually reported in the thread, which is what
   // decides if the app-wide fallback should stay quiet about it.
   function _handleChatCommError(elt, errMsg) {
-    var postUrl = (elt.getAttribute('hx-post') || '');
+    var postUrl = (elt.getAttribute('hx-post') || elt.getAttribute('data-chat-post') || '');
     var artMatch = postUrl.match(/articles\/(\d+)\/ai-chat/);
     var isGeneral = postUrl === '/htmx/ai-chat';
     if (!artMatch && !isGeneral) return false;
@@ -4595,10 +4601,33 @@ document.body.addEventListener('htmx:confirm', function (e) {
     return !!area;
   }
 
+  // A poll for a slow AI answer. Only 410 is final (the answer was lost, most likely to
+  // a restart); any other failure is a hiccup the next poll gets over by itself.
+  function _handleAiPollError(e) {
+    var elt = e.detail.elt;
+    if (!elt || !elt.hasAttribute('data-ai-poll')) return false;
+    _claimHtmxError(e);
+    if (!e.detail.xhr || e.detail.xhr.status !== 410) return true;
+    var msg = 'The answer was interrupted. Please try again.';
+    if (elt.hasAttribute('data-chat-post')) {
+      elt.remove();
+      _handleChatCommError(elt, msg);
+    } else {
+      var note = document.createElement('div');
+      note.id = elt.id;
+      note.className = 'text-xs text-red-500 py-1';
+      note.textContent = msg;
+      elt.replaceWith(note);
+    }
+    return true;
+  }
+
   document.body.addEventListener('htmx:responseError', function (e) {
+    if (_handleAiPollError(e)) return;
     if (_handleChatCommError(e.detail.elt, 'Request failed — please try again.')) _claimHtmxError(e);
   });
   document.body.addEventListener('htmx:sendError', function (e) {
+    if (_handleAiPollError(e)) return;
     if (_handleChatCommError(e.detail.elt, 'Network error — please try again.')) _claimHtmxError(e);
   });
 

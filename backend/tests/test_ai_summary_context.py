@@ -14,6 +14,16 @@ def reset_rate_limiter():
     yield
 
 
+@pytest.fixture(autouse=True)
+def job_session(mock_db):
+    """The AI work runs in a session of its own; here it is the same mock."""
+    session = MagicMock()
+    session.__aenter__ = AsyncMock(return_value=mock_db)
+    session.__aexit__ = AsyncMock(return_value=False)
+    with patch("app.routers.web.app.ai._job_session", return_value=session):
+        yield
+
+
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
 def make_article(**kwargs):
@@ -51,6 +61,7 @@ def make_job(**kwargs):
         "user_id": 1,
         "operation": "summary",
         "status": "pending",
+        "next_retry_at": None,
         "error_message": None,
     }
     defaults.update(kwargs)
@@ -119,7 +130,7 @@ class TestHtmxAiSummaryTrigger:
             article=make_article(),  # 2 500 characters, far below that
         )
         with patch(
-            "app.services.ai_summary_service.run_summary_on_demand",
+            "app.routers.web.app.ai._summary_on_demand_bg",
             new=AsyncMock(return_value=("This is the summary.", False, None)),
         ):
             resp = client.post("/htmx/articles/10/ai-summary")
@@ -129,7 +140,7 @@ class TestHtmxAiSummaryTrigger:
     def test_successful_summary_returns_block(self, client, mock_db):
         setup_db(mock_db, scalars=[True, make_settings()], article=make_article())
         with patch(
-            "app.services.ai_summary_service.run_summary_on_demand",
+            "app.routers.web.app.ai._summary_on_demand_bg",
             new=AsyncMock(return_value=("This is the summary.", False, None)),
         ):
             resp = client.post("/htmx/articles/10/ai-summary")
@@ -140,7 +151,7 @@ class TestHtmxAiSummaryTrigger:
     def test_summary_failure_returns_error_message(self, client, mock_db):
         setup_db(mock_db, scalars=[True, make_settings()], article=make_article())
         with patch(
-            "app.services.ai_summary_service.run_summary_on_demand",
+            "app.routers.web.app.ai._summary_on_demand_bg",
             new=AsyncMock(return_value=(None, False, "Rate limit exceeded")),
         ):
             resp = client.post("/htmx/articles/10/ai-summary")
@@ -149,9 +160,48 @@ class TestHtmxAiSummaryTrigger:
         assert "Rate limit exceeded" in resp.text
 
 
+    def test_slow_summary_hands_over_to_the_poll(self, client, mock_db):
+        """A model slower than the wait must not hold the request (nginx cuts it at
+        60 s), and must not be cancelled either."""
+        import asyncio
+        finished = []
+
+        async def slow(article_id, user_id):
+            await asyncio.sleep(0.2)
+            finished.append(article_id)
+            return "Late summary", False, None
+
+        setup_db(mock_db, scalars=[True, make_settings()], article=make_article())
+        with patch("app.routers.web.app.ai._summary_on_demand_bg", new=slow), \
+                patch("app.routers.web.app.ai._SUMMARY_WAIT_SECONDS", 0.01):
+            resp = client.post("/htmx/articles/10/ai-summary")
+            assert "/htmx/articles/10/ai-summary/poll" in resp.text
+            assert finished == []
+            import time
+            time.sleep(0.5)
+        assert finished == [10]
+
+    def test_summary_running_elsewhere_polls(self, client, mock_db):
+        setup_db(mock_db, scalars=[True, make_settings()], article=make_article())
+        with patch("app.routers.web.app.ai._summary_on_demand_bg",
+                   new=AsyncMock(return_value=(None, False, None))):
+            resp = client.post("/htmx/articles/10/ai-summary")
+        assert "/htmx/articles/10/ai-summary/poll" in resp.text
+
+
 # ── GET /htmx/articles/{id}/ai-summary/poll ──────────────────────────────────
 
 class TestHtmxAiSummaryPoll:
+    def test_failed_attempt_waiting_for_a_retry_stops_the_spinner(self, client, mock_db):
+        from datetime import datetime, timedelta, timezone
+        mock_db.scalar = AsyncMock(return_value=make_job(
+            error_message="The model <b>timed out</b>.",
+            next_retry_at=datetime.now(timezone.utc) + timedelta(minutes=5)))
+        resp = client.get("/htmx/articles/10/ai-summary/poll")
+        assert "Summary failed" in resp.text
+        assert "hx-get" not in resp.text
+        assert "<b>" not in resp.text
+
     def test_no_job_stops_polling(self, client, mock_db):
         # Cancelled (unstarred) or never queued — the spinner must not keep spinning.
         mock_db.scalar = AsyncMock(return_value=None)
@@ -387,7 +437,7 @@ class TestAiErrorXSSEscaping:
         payload = '<b onclick="evil()">click</b>'
         setup_db(mock_db, scalars=[True, make_settings()], article=make_article())
         with patch(
-            "app.services.ai_summary_service.run_summary_on_demand",
+            "app.routers.web.app.ai._summary_on_demand_bg",
             new=AsyncMock(return_value=(None, False, payload)),
         ):
             resp = client.post("/htmx/articles/10/ai-summary")

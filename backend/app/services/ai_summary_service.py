@@ -232,6 +232,22 @@ async def _stored_summary(user_id: int, article_id: int, db: AsyncSession) -> tu
     return state.ai_summary, state.ai_summary_truncated
 
 
+async def _lock_summary_job(
+    article_id: int, user_id: int, db: AsyncSession
+) -> ArticleAiJob | None:
+    """The reader's summary job for the article, locked; None if there is none or
+    someone else is running it."""
+    return await db.scalar(
+        select(ArticleAiJob).where(
+            ArticleAiJob.article_id == article_id,
+            ArticleAiJob.user_id == user_id,
+            ArticleAiJob.operation == "summary",
+        )
+        .with_for_update(skip_locked=True)
+        .execution_options(populate_existing=True)
+    )
+
+
 async def run_summary_on_demand(
     article: Article, user_id: int, db: AsyncSession
 ) -> tuple[str | None, bool, str | None]:
@@ -239,30 +255,41 @@ async def run_summary_on_demand(
 
     Returns (summary_text, truncated, error_message).
     On success: (text, bool, None). On failure: (None, False, error).
-    On ineligible: (None, False, None).
+    Already being generated elsewhere: (None, False, None).
+
+    Commits the pending job before the model call, so the poll of a reader who is
+    still waiting can see it, and a restart leaves it to the scheduler. The row stays
+    locked during the call, which keeps the scheduler and a second click away.
     """
     await enqueue_summary_job(article, user_id, db, min_chars=ON_DEMAND_MIN_CHARS)
-    await db.flush()
-    job = await db.scalar(
-        select(ArticleAiJob).where(
-            ArticleAiJob.article_id == article.id,
-            ArticleAiJob.user_id == user_id,
-            ArticleAiJob.operation == "summary",
-        )
-    )
+    await db.commit()
+    job = await _lock_summary_job(article.id, user_id, db)
+    if job is not None and job.status != "success" and (
+        job.status != "pending" or job.next_retry_at or job.job_params
+    ):
+        # The button does not wait for the full text, and neither does a retry of it.
+        job.job_params = None
+        # On-demand: reset backoff so we retry immediately
+        job.next_retry_at = None
+        if job.status != "pending":
+            job.status = "pending"
+            job.retry_count = 0
+        await db.commit()
+        job = await _lock_summary_job(article.id, user_id, db)
     if job is None:
+        exists = await db.scalar(
+            select(ArticleAiJob.id).where(
+                ArticleAiJob.article_id == article.id,
+                ArticleAiJob.user_id == user_id,
+                ArticleAiJob.operation == "summary",
+            )
+        )
+        if exists:
+            return None, False, None
         return None, False, "Summary could not be started. Check that a main AI model is configured."
     if job.status == "success":
         summary, truncated = await _stored_summary(user_id, article.id, db)
         return summary, truncated, None
-    # The button does not wait for the full text, and neither does a retry of it.
-    job.job_params = None
-    if job.status in ("failed", "skipped"):
-        # On-demand: reset backoff so we retry immediately
-        job.status = "pending"
-        job.retry_count = 0
-        job.next_retry_at = None
-        await db.flush()
     s = await db.scalar(select(UserSettings).where(UserSettings.user_id == user_id))
     now = datetime.now(timezone.utc)
     await _execute_summary_job(job, article, s, db, now)
