@@ -268,6 +268,16 @@ _FTS_VECTOR = "(" + " || ".join(
     for part, weight in ((_FTS_TITLE, "A"), (_FTS_SUMMARY, "B"), (_FTS_BODY, "D"))
     for config, wrap in _FTS_PARSE.items()
 ) + ")"
+# The title alone, cheap to parse: what picks the matches worth ranking in full.
+_FTS_TITLE_VECTOR = "(" + " || ".join(
+    f"to_tsvector('{config}', {wrap.format(_FTS_TITLE)})"
+    for config, wrap in _FTS_PARSE.items()
+) + ")"
+
+# How many matches of a search are ranked on their whole text. The index stores no
+# vector to rank by, so each one has its body parsed again: 3 ms on production, where
+# "government" (2,230 matches) took 7 s and "the" ran into MCP's 10 s limit.
+MAX_RANKED_MATCHES = 500
 
 # A query term longer than this is not a search anyone typed. It also bounds the
 # tsquery rewrite below, which selects one column per word: about 1,700 distinct words
@@ -281,6 +291,8 @@ MAX_QUERY_LENGTH = 500
 _PREFIX_WORD = _regex.compile(r"(\w{2,})\*")
 _STAR_AFTER_WORD = _regex.compile(r"(\w)\*")
 _SINGLE_LEXEME = re.compile(r"^'([^']+)'$")
+# An excluded word or phrase, as websearch_to_tsquery writes it.
+_NEGATED = re.compile(r"!(?:'[^']+'|\([^()]*\))")
 
 # What cjk_bigrams() cuts into pairs: CJK, and the Thai and Lao, Myanmar and Khmer
 # blocks (migration 0125). Only search pairs the last four; the relevance score
@@ -343,8 +355,13 @@ async def _search_tsquery(db: AsyncSession, q: str):
 
 
 async def _build_search_tsquery(db: AsyncSession, q: str):
-    """The tsquery for a search box input: websearch syntax, accent-folded, each word
-    matching as written or stemmed, and ``word*`` a prefix match.
+    """Two tsqueries for a search box input: what to match, and what to rank titles by.
+
+    The first is websearch syntax, accent-folded, each word matching as written or
+    stemmed, and ``word*`` a prefix match. The second is any of its words that are not
+    excluded: a title rarely holds the whole query, and ts_rank gives a title with one
+    word of an AND next to nothing (1e-20, not even 0). It is None for a search that only
+    excludes, which has nothing to rank by.
 
     The query is parsed as written ('simple'), then every lexeme in it becomes
     ``('as written' | 'stemmed')``. Doing it per word keeps the query's own logic
@@ -375,12 +392,13 @@ async def _build_search_tsquery(db: AsyncSession, q: str):
         # client's searches are written by a model from the user's reading.
         logger.warning("websearch_to_tsquery failed for a %d-character query, "
                        "falling back to plainto_tsquery", len(q))
-        return func.plainto_tsquery("simple", folded)
+        plain = func.plainto_tsquery("simple", folded)
+        return plain, plain
 
     text_form = row[0]
     lexemes = list(dict.fromkeys(re.findall(r"'([^']+)'", text_form)))
     if not lexemes:
-        return written
+        return written, None
     starred = {m.group(1) for m in map(_SINGLE_LEXEME.match, row[1:]) if m}
     stems = (await db.execute(select(
         *(func.websearch_to_tsquery("english", lexeme).cast(Text) for lexeme in lexemes),
@@ -394,7 +412,45 @@ async def _build_search_tsquery(db: AsyncSession, q: str):
             return f"'{lexeme}'{star}"
         return f"( '{lexeme}'{star} | '{stem.group(1)}'{star} )"
 
-    return cast(re.sub(r"'([^']+)'", expand, text_form), TSQUERY)
+    lexeme_re = re.compile(r"'([^']+)'")
+    any_word = " | ".join(dict.fromkeys(
+        expand(m) for m in lexeme_re.finditer(_NEGATED.sub("", text_form))))
+    return (cast(lexeme_re.sub(expand, text_form), TSQUERY),
+            cast(any_word, TSQUERY) if any_word else None)
+
+
+def _ranked_matches(found, tsquery, title_tsquery):
+    """The matches of a search sorted by relevance, and the ranks of the best ones.
+
+    ``found`` is the search's SELECT of article ids, without its read-state filters.
+    Returns two CTEs: ``matches`` (id), all of them, and ``ranked`` (id, rank), the best
+    MAX_RANKED_MATCHES by title, newer first among equals, ranked on the whole text. A
+    title match weighs the most in the full rank too, so the top results come out much
+    as if every match was ranked; picking the newest ones kept 3 of the first 20 for
+    "the" on dev.
+
+    Normalization 1 divides the rank by 1 + log(length), so a long body doesn't
+    outrank a title match on the number of mentions alone. Both are materialized: the
+    list selects, sorts and pages by the rank, and matching a phrase parses the text of
+    every candidate again, so neither should run twice.
+    """
+    matches = found.add_columns(
+        func.ts_rank(literal_column(_FTS_TITLE_VECTOR), title_tsquery, 1).label("title_rank"),
+        func.coalesce(Article.published_at, Article.fetched_at).label("ts"),
+    ).cte("search_matches").prefix_with("MATERIALIZED")
+    picked = select(matches.c.id).order_by(
+        matches.c.title_rank.desc(), matches.c.ts.desc(), matches.c.id.desc(),
+    ).limit(MAX_RANKED_MATCHES).subquery()
+    ranked = (
+        select(
+            Article.id.label("id"),
+            func.ts_rank(literal_column(_FTS_VECTOR), tsquery, 1).label("rank"),
+        )
+        .where(Article.id.in_(select(picked.c.id)))
+        .cte("ranked_matches")
+        .prefix_with("MATERIALIZED")
+    )
+    return matches, ranked
 
 
 def labeled_clause(user_id: int, label_id: int | None = None):
@@ -581,17 +637,19 @@ async def list_articles(
                 .exists()
             )
 
+    # Read-state filters wait until the search has picked what to rank, see below.
+    read_filters = []
     if unread_only:
-        stmt = stmt.where(unread_clause())
+        read_filters.append(unread_clause())
 
     # Search status filter: "unread" / "read" go by the read flag, which scrolling
     # past and mark-all-read set too. "engaged" / "not_engaged" go by what the reader
     # actually did, the Stats definition of read: long enough in front of it, or the
     # original opened. Anything else = all.
     if read_status == "unread":
-        stmt = stmt.where(unread_clause())
+        read_filters.append(unread_clause())
     elif read_status == "read":
-        stmt = stmt.where(UserArticleState.is_read == True)
+        read_filters.append(UserArticleState.is_read == True)
     elif read_status in ("engaged", "not_engaged"):
         from app.services.story_service import ENGAGED_DWELL_SECONDS
         engaged = (
@@ -600,7 +658,7 @@ async def list_articles(
         )
         # No state row (outer join) means never opened: NULL counts as not engaged.
         engaged = func.coalesce(engaged, False)
-        stmt = stmt.where(engaged if read_status == "engaged" else ~engaged)
+        read_filters.append(engaged if read_status == "engaged" else ~engaged)
 
     if starred_only:
         stmt = stmt.where(UserArticleState.is_starred == True)
@@ -638,7 +696,8 @@ async def list_articles(
 
     tsquery = None
     if q:
-        q = q[:MAX_QUERY_LENGTH]  # the web list and the API take it unbounded
+        # The web list and the API take it unbounded. Postgres text holds no NUL.
+        q = q[:MAX_QUERY_LENGTH].replace("\x00", "")
         fts_vec = literal_column(_FTS_VECTOR)
         fts_q, cjk_singles = split_cjk_query(q)
         # A lone CJK character ("猫") is not in the index, so it's looked for in the
@@ -649,8 +708,25 @@ async def list_articles(
             stmt = stmt.where(~Article.title.contains(char) if negated else Article.title.contains(char))
         if fts_q.strip() or not cjk_singles:
             # The query is accent-folded like the vector, so "zpravy" finds "zprávy".
-            tsquery = await _search_tsquery(db, fts_q)
-            stmt = stmt.where(fts_vec.op('@@')(tsquery))
+            tsquery, title_tsquery = await _search_tsquery(db, fts_q)
+
+    # Which matches get ranked must not depend on what is read: rows marked read on
+    # scroll would let others into the ranked ones between pages, above the cursor,
+    # and the list would skip them.
+    ranked = None
+    if tsquery is not None:
+        matching = fts_vec.op('@@')(tsquery)
+        if (title_tsquery is not None and _count is None and not _ids
+                and sort_order not in ("newest", "oldest", "score")):
+            matches, ranked = _ranked_matches(
+                stmt.with_only_columns(Article.id).where(matching), tsquery, title_tsquery)
+            stmt = (
+                stmt.join(matches, matches.c.id == Article.id)
+                .outerjoin(ranked, ranked.c.id == Article.id)
+            )
+        else:
+            stmt = stmt.where(matching)
+    stmt = stmt.where(*read_filters)
 
     if _count is not None:
         return (await db.execute(stmt.with_only_columns(_count))).scalar() or 0
@@ -661,13 +737,12 @@ async def list_articles(
     coalesced = func.coalesce(Article.published_at, Article.fetched_at)
     # Two sorts lead with something other than the date: the score, and for a text
     # search the rank (search's default; without a query term "relevance" is newest).
-    # Normalization 1 divides the rank by 1 + log(length), so a long body doesn't
-    # outrank a title match on the number of mentions alone.
+    # Matches past the ranked ones have a NULL rank and follow by date.
     sort_key = None
     if sort_order == "score":
         sort_key = score
-    elif tsquery is not None and sort_order not in ("newest", "oldest"):
-        sort_key = func.ts_rank(fts_vec, tsquery, 1)
+    elif ranked is not None:
+        sort_key = ranked.c.rank
 
     # Every sort pages by keyset: the next page starts after the last row's sort
     # values, not after a number of rows. Rows marked read on scroll drop out of an
@@ -1074,6 +1149,16 @@ async def mark_articles_read_batch(
     await db.commit()
 
 
+async def missing_ids(user_id: int, article_ids: list[int], db: AsyncSession) -> list[int]:
+    """The listed ids that are no article of this reader's: someone else's, a retention
+    stub or no article at all, not told apart. What the quiet writes below leave out."""
+    found = (await db.scalars(
+        add_article_access_joins(select(Article.id), user_id).where(
+            Article.id.in_(article_ids), article_access_predicate(), visible_article_clause())
+    )).all()
+    return sorted(set(article_ids) - set(found))
+
+
 async def mark_ids_read_quietly(user_id: int, article_ids: list[int], db: AsyncSession) -> list[int]:
     """Mark listed articles read on the reader's behalf; returns the ids that changed.
 
@@ -1131,6 +1216,81 @@ async def mark_ids_unread_quietly(user_id: int, article_ids: list[int], db: Asyn
     changed = sorted((await db.execute(stmt)).scalars().all())
     await db.commit()
     return changed
+
+
+async def keep_ids_quietly(
+    user_id: int, article_ids: list[int], field: str, db: AsyncSession,
+) -> list[int]:
+    """Star or archive listed articles on the reader's behalf; returns the ids that
+    changed. ``field`` is "is_starred" or "is_archived".
+
+    For a tool acting for the reader (MCP). Sets the flag only, like a filter's star
+    (see filter_service): none of what ``_apply_star_side_effects`` adds, so it is no
+    interest signal and starts no extraction, and no summary as the web's star does.
+    Read state stays. Same access rules as ``mark_ids_read_quietly``.
+    """
+    assert field in {"is_starred", "is_archived"}
+    if not article_ids:
+        return []
+    reachable = add_article_access_joins(
+        select(
+            literal(user_id), Article.id, literal(False),
+            literal(field == "is_starred"), literal(field == "is_archived"),
+        ), user_id,
+    ).where(Article.id.in_(article_ids), article_access_predicate(), visible_article_clause())
+    stmt = pg_insert(UserArticleState).from_select(
+        ["user_id", "article_id", "is_read", "is_starred", "is_archived"], reachable,
+    ).on_conflict_do_update(
+        index_elements=["user_id", "article_id"],
+        set_={field: True},
+        where=(UserArticleState.__table__.c[field].is_not(True)),
+    ).returning(UserArticleState.__table__.c.article_id)
+    changed = sorted((await db.execute(stmt)).scalars().all())
+    await db.commit()
+    return changed
+
+
+async def release_ids_quietly(
+    user_id: int, article_ids: list[int], field: str, db: AsyncSession,
+) -> tuple[list[int], list[int]]:
+    """Take the star or archive off listed articles; returns (changed, refused) ids.
+
+    Refused are those the reader would lose with it: no subscription to the feed, and
+    nothing else keeping the article. Giving one up can't be undone, and its labels
+    would go too, so that stays with the reader. Leaves ``ever_starred`` and the rest
+    of what the reader's own star recorded.
+    """
+    assert field in {"is_starred", "is_archived"}
+    if not article_ids:
+        return [], []
+    flag = getattr(UserArticleState, field)
+    other = UserArticleState.is_archived if field == "is_starred" else UserArticleState.is_starred
+    subscribed = (
+        select(UserFeed.id)
+        .join(Article, Article.feed_id == UserFeed.feed_id)
+        .where(Article.id == UserArticleState.article_id, UserFeed.user_id == user_id)
+        .correlate(UserArticleState)
+        .exists()
+    )
+    mine = (
+        UserArticleState.user_id == user_id,
+        UserArticleState.article_id.in_(
+            select(Article.id).where(Article.id.in_(article_ids), visible_article_clause())),
+        flag.is_(True),
+    )
+    # The other flags are tested in the UPDATE itself: of two calls at once, one taking
+    # the star and one the archive, the second waits and then sees the first one's row.
+    stmt = (
+        update(UserArticleState)
+        .where(*mine, subscribed | other.is_(True) | UserArticleState.saved_at.is_not(None))
+        .values({field: False})
+        .returning(UserArticleState.article_id)
+        .execution_options(synchronize_session=False)
+    )
+    changed = sorted((await db.execute(stmt)).scalars().all())
+    refused = sorted((await db.scalars(select(UserArticleState.article_id).where(*mine))).all())
+    await db.commit()
+    return changed, refused
 
 
 def _apply_star_side_effects(state, article, *, starred: bool, extract_readable: bool) -> None:
@@ -1216,6 +1376,7 @@ def _article_response(article, state, feed_title, custom_title, labels) -> Artic
         readable_error=article.readable_error,
         readable_active=article.readable_active,
         published_at=article.published_at,
+        sort_ts=article.published_at or article.fetched_at,
         estimated_read_min=article.estimated_read_min,
         word_count=article.word_count,
         image_url=article.image_url,

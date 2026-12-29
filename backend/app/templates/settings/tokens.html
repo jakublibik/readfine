@@ -15,6 +15,13 @@
   <p class="text-sm font-medium text-green-800 mb-2">Token "<strong>{{ new_token_name }}</strong>" created - copy it now, it won't be shown again:</p>
   <code class="block bg-white border border-green-300 rounded px-3 py-2 text-sm font-mono break-all text-gray-900 select-all">{{ new_token }}</code>
 </div>
+{% if new_token_is_mcp %}
+<div class="mb-6 px-4 py-3 bg-amber-50 border border-amber-200 rounded text-sm text-amber-700">
+  <strong>Before you connect it:</strong> articles are written by strangers and can contain text meant
+  to trick an assistant into changing your articles or passing on what it reads. Don't let it open web
+  pages, run commands or send messages without asking you while it works with Readfine.
+</div>
+{% endif %}
 {% endif %}
 
 {% if error %}

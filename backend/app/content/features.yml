@@ -246,7 +246,7 @@ categories:
         desc: >-
           An MCP server lets an assistant such as Claude Code or Cursor search and read
           your articles, look at your feeds, filters and reading stats, and mark articles
-          read when you ask. Off until the admin turns it on, and each reader connects
+          read, star or archive them when you ask. Off until the admin turns it on, and each reader connects
           with a token of their own. See the
           [setup guide](https://github.com/jakublibik/readfine/blob/master/docs/mcp.md).
       - title: Custom prompts & models

@@ -19,9 +19,13 @@ module.exports = {
           '0%, 100%': { transform: 'translateY(0)' },
           '50%':       { transform: 'translateY(-4px)' },
         },
+        'half-turn': { to: { transform: 'rotate(180deg)' } },
       },
       animation: {
         'chat-bounce': 'chat-bounce 0.8s ease-in-out infinite',
+        // For icons that look the same upside down, at the speed of animate-spin: each
+        // round is half a turn, so the spin can end cleanly every half second.
+        'half-turn': 'half-turn 0.5s linear infinite',
       },
     },
   },

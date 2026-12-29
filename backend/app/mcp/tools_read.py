@@ -183,7 +183,10 @@ async def list_articles(
     sort: Annotated[SortOrder | None, Field(
         description="newest (default), oldest, score (most relevant to this reader "
                     "first, unscored last), or best_match (best search match first; "
-                    "the default when q is given, the same as newest without q).",
+                    "the default when q is given, the same as newest without q). "
+                    "best_match ranks up to "
+                    f"{article_service.MAX_RANKED_MATCHES} matches, title matches "
+                    "first; any others follow, newest first.",
     )] = None,
     story_id: Annotated[int | None, Field(
         ge=1, le=MAX_BIGINT, description="Only articles of this story (story_id from another entry).")] = None,
@@ -290,7 +293,7 @@ async def get_article(
         id=article.id, title=article.title, translated_title=article.translated_title,
         author=article.author, url=article.url, feed_id=article.feed_id,
         feed_title=article.feed_title,
-        published=article.published_at, **_scores(article.ai_score, article.lexical_score),
+        published=article.sort_ts, **_scores(article.ai_score, article.lexical_score),
         is_read=article.is_read, is_starred=article.is_starred,
         is_archived=article.is_archived, is_saved=article.is_saved,
         labels=_labels(article.labels), story_id=article.story_id,

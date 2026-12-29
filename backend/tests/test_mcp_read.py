@@ -52,7 +52,8 @@ READ_CALLS = {
 }
 # whoami: test_both_protocol_versions_... and test_concurrent_users_... in
 # test_mcp_endpoint. The writes: test_mcp_write.
-COVERED_ELSEWHERE = {"whoami", "mark_read", "mark_unread"}
+COVERED_ELSEWHERE = {"whoami", "mark_read", "mark_unread", "star", "unstar", "archive",
+                     "unarchive"}
 TEST_ONLY = {"t_write", "t_crash", "t_slow"}  # added by the env fixture
 
 
@@ -370,3 +371,11 @@ def test_take_part_always_moves_on_and_stays_in_budget(text):
         assert following is None or following > offset
         offset, parts = following, parts + 1
     assert parts > 1
+
+
+async def test_an_undated_article_has_the_same_date_in_the_list_and_alone(world):  # noqa: F811
+    async with world.env.client(world.env.tokens["read"]) as c:
+        rows = (await c.call_tool("list_articles", {})).structured_content["articles"]
+        one = (await c.call_tool("get_article", {"article_id": world.ids["first"]})).structured_content
+    listed = next(a["published"] for a in rows if a["id"] == world.ids["first"])
+    assert listed is not None and one["published"] == listed

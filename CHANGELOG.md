@@ -15,15 +15,16 @@ The app shows this file at `/changelog`, with the `### Upgrade notes` sections f
 ### Upgrade notes
 
 - MCP access is off after the update. Turn it on in **Admin → Settings**, for admins only or for everyone.
-- The privacy policy has a new paragraph about apps connected over MCP. To move its "Last updated" date, save the legal details in **Admin → Settings** again.
+- The privacy policy has a new paragraph about apps connected over MCP. To move its "Last updated" date, change one of the legal details in **Admin → Settings**, save, then change it back and save again.
 
 ### Added
 
-- You can connect an AI assistant such as Claude Code or Cursor to Readfine over MCP, if your admin allows it. It can search and read your articles, look at your feeds, filters, saved searches, reading stats and interest profile, and mark articles read or unread when you ask. Try "what mattered in my feeds this week" or "which feeds do I never read". Create a token of the type **MCP** in **Settings → Tokens** and follow the [setup guide](https://github.com/jakublibik/readfine/blob/master/docs/mcp.md). Whatever the assistant reads goes to the AI provider it uses, and the privacy policy now says so. Existing API tokens work as before and can't be used for MCP.
+- You can connect an AI assistant such as Claude Code or Cursor to Readfine over MCP, if your admin allows it. It can search and read your articles, look at your feeds, filters, saved searches, reading stats and interest profile, and mark articles read or unread, star or archive them when you ask. Try "what mattered in my feeds this week" or "which feeds do I never read". Create a token of the type **MCP** in **Settings → Tokens** and follow the [setup guide](https://github.com/jakublibik/readfine/blob/master/docs/mcp.md). Whatever the assistant reads goes to the AI provider it uses, and the privacy policy now says so. Existing API tokens work as before and can't be used for MCP.
 
 ### Changed
 
 - The unread and total counts in the sidebar load about three times faster on accounts with many articles, and the count above an article list about twice as fast. The sidebar refreshes them after every article you open.
+- Searching for a common word is several times faster when sorted by search relevance. If more than 500 articles match, the best 500 by title are ranked and the rest follow from the newest.
 
 ### Fixed
 
@@ -39,7 +40,7 @@ The app shows this file at `/changelog`, with the `### Upgrade notes` sections f
 
 ### Upgrade notes
 
-- The privacy policy text changed (see Fixed). To move its "Last updated" date, save the legal details in **Admin → Settings** again.
+- The privacy policy text changed (see Fixed). To move its "Last updated" date, change one of the legal details in **Admin → Settings**, save, then change it back and save again.
 
 ### Added
 

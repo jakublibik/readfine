@@ -149,6 +149,8 @@ class ArticleResponse(BaseModel):
     # waiting on retry-backoff is not "active" and must not poll/flash.
     readable_active: bool = False
     published_at: datetime | None
+    # The date the list shows and sorts by, as in ArticleListItem. Not in the API.
+    sort_ts: datetime | None = Field(default=None, exclude=True)
     estimated_read_min: int | None
     word_count: int | None
     image_url: str | None

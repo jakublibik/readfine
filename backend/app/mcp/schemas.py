@@ -229,8 +229,17 @@ class DailyReads(BaseModel):
 
 class MarkResult(BaseModel):
     changed_ids: list[int] = Field(
-        description="The articles this call changed. An id missing here already was in "
-                    "that state, or is not an article the reader has.")
+        description="The articles this call changed. An id in none of the lists already "
+                    "was in that state.")
+    not_found_ids: list[int] = Field(
+        description="Ids that are not an article the reader has. Nothing was done for them.")
+
+
+class ReleaseResult(MarkResult):
+    refused_ids: list[int] = Field(
+        description="Left as they were, because the reader would lose the article: they "
+                    "are not subscribed to its feed and nothing else keeps it. They can "
+                    "still do it in Readfine.")
 
 
 class FeedStat(BaseModel):
