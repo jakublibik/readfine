@@ -411,27 +411,34 @@ async def backfill_translations(
 
 # ── parsing ───────────────────────────────────────────────────────────────────
 
+def _json_arrays(text: str) -> list[list]:
+    """Every JSON array in *text*, in order, whatever is written around them."""
+    decoder = json.JSONDecoder()
+    arrays = []
+    pos = text.find("[")
+    while pos != -1:
+        try:
+            data, end = decoder.raw_decode(text, pos)
+        except ValueError:
+            end = pos + 1
+        else:
+            arrays.append(data)
+        pos = text.find("[", end)
+    return arrays
+
+
 def parse_translations(raw: str, originals: dict[int, str]) -> dict[int, str]:
     """The usable translations in a model reply, by article id.
 
-    Tolerates a code fence or a sentence around the array. Skips ids that were not
+    Tolerates a code fence or a sentence around the array. A model that corrects itself
+    sends a second array after the first (Haiku repeats the original headline, then
+    writes "Wait, correction:"), so a later answer for an id wins. Skips ids that were not
     asked for and answers that are empty or too long to be a headline. Anything
     unparseable gives an empty dict: the caller treats the whole batch as
     unanswered.
     """
-    text = (raw or "").strip()
-    start, end = text.find("["), text.rfind("]")
-    if start == -1 or end <= start:
-        return {}
-    try:
-        data = json.loads(text[start:end + 1])
-    except ValueError:
-        return {}
-    if not isinstance(data, list):
-        return {}
-
     out: dict[int, str] = {}
-    for obj in data:
+    for obj in (obj for array in _json_arrays(raw or "") for obj in array):
         if not isinstance(obj, dict):
             continue
         try:
