@@ -360,7 +360,8 @@ async def _build_search_tsquery(db: AsyncSession, q: str):
     The first is websearch syntax, accent-folded, each word matching as written or
     stemmed, and ``word*`` a prefix match. The second is any of its words that are not
     excluded: a title rarely holds the whole query, and ts_rank gives a title with one
-    word of an AND next to nothing (1e-20, not even 0).
+    word of an AND next to nothing (1e-20, not even 0). It is None for a search that only
+    excludes, which has nothing to rank by.
 
     The query is parsed as written ('simple'), then every lexeme in it becomes
     ``('as written' | 'stemmed')``. Doing it per word keeps the query's own logic
@@ -397,7 +398,7 @@ async def _build_search_tsquery(db: AsyncSession, q: str):
     text_form = row[0]
     lexemes = list(dict.fromkeys(re.findall(r"'([^']+)'", text_form)))
     if not lexemes:
-        return written, written
+        return written, None
     starred = {m.group(1) for m in map(_SINGLE_LEXEME.match, row[1:]) if m}
     stems = (await db.execute(select(
         *(func.websearch_to_tsquery("english", lexeme).cast(Text) for lexeme in lexemes),
@@ -414,7 +415,8 @@ async def _build_search_tsquery(db: AsyncSession, q: str):
     lexeme_re = re.compile(r"'([^']+)'")
     any_word = " | ".join(dict.fromkeys(
         expand(m) for m in lexeme_re.finditer(_NEGATED.sub("", text_form))))
-    return cast(lexeme_re.sub(expand, text_form), TSQUERY), cast(any_word, TSQUERY)
+    return (cast(lexeme_re.sub(expand, text_form), TSQUERY),
+            cast(any_word, TSQUERY) if any_word else None)
 
 
 def _ranked_matches(found, tsquery, title_tsquery):
@@ -694,7 +696,8 @@ async def list_articles(
 
     tsquery = None
     if q:
-        q = q[:MAX_QUERY_LENGTH]  # the web list and the API take it unbounded
+        # The web list and the API take it unbounded. Postgres text holds no NUL.
+        q = q[:MAX_QUERY_LENGTH].replace("\x00", "")
         fts_vec = literal_column(_FTS_VECTOR)
         fts_q, cjk_singles = split_cjk_query(q)
         # A lone CJK character ("猫") is not in the index, so it's looked for in the
@@ -713,7 +716,8 @@ async def list_articles(
     ranked = None
     if tsquery is not None:
         matching = fts_vec.op('@@')(tsquery)
-        if _count is None and not _ids and sort_order not in ("newest", "oldest", "score"):
+        if (title_tsquery is not None and _count is None and not _ids
+                and sort_order not in ("newest", "oldest", "score")):
             matches, ranked = _ranked_matches(
                 stmt.with_only_columns(Article.id).where(matching), tsquery, title_tsquery)
             stmt = (
@@ -1362,6 +1366,7 @@ def _article_response(article, state, feed_title, custom_title, labels) -> Artic
         readable_error=article.readable_error,
         readable_active=article.readable_active,
         published_at=article.published_at,
+        sort_ts=article.published_at or article.fetched_at,
         estimated_read_min=article.estimated_read_min,
         word_count=article.word_count,
         image_url=article.image_url,

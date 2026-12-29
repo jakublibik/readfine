@@ -142,8 +142,8 @@ Reading an article this way doesn't mark it read. Marking one read through an as
 count as you having read it, so it leaves your interest profile alone. It also leaves the other
 sources of the same story as they are.
 
-A star from an assistant doesn't count as your interest either, and it doesn't start an AI summary
-the way your own star can. If you no longer subscribe to a feed and only the star or the archive
+A star from an assistant doesn't count as your interest either, and by itself it doesn't start an
+AI summary the way your own star can. If you no longer subscribe to a feed and only the star or the archive
 keeps an article for you, the assistant can't take it off. You can still do that in Readfine.
 
 Three limits to know about:
@@ -170,8 +170,9 @@ Three limits to know about:
 ## For admins
 
 - A user may send 60 requests a minute, over all their tokens. Change it with `MCP_RATE_LIMIT_PER_MINUTE` in `.env`.
-- The server log records which tool was called, by which user and how long it took, never the
-  question or the result.
+- With `LOG_LEVEL=INFO` in `.env`, the server log records which tool was called, by which user and
+  how long it took. At the default level it holds only calls that failed or ran out of time. It
+  never holds the question or the result.
 - Using MCP counts as activity, so it wakes an account paused for inactivity.
 - If a proxy such as Cloudflare Access protects your instance with its own sign-in, an assistant
   can't get through with the token alone.

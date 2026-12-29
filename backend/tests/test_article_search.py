@@ -190,3 +190,17 @@ async def test_ranked_matches_are_picked_by_any_wanted_word_in_the_title(pg, mon
     rows = await _search(pg, user, q, sort_order="relevance")
     assert [r.id for r in rows] == [plain[1].id, plain[0].id]
     assert rows[0].sort_key is not None and rows[1].sort_key is None
+
+
+async def test_a_search_that_only_excludes_sorts_by_date(pg):
+    user, token, older, newer = await _setup(pg)
+    rows = await _search(pg, user, "-absentword -another", sort_order="relevance")
+    assert [r.id for r in rows] == [newer.id, older.id]
+    assert all(r.sort_key is None for r in rows)
+    assert [r.id for r in await _search(pg, user, "-alpha", sort_order="relevance")] == [newer.id]
+
+
+async def test_a_nul_in_the_query_is_ignored(pg):
+    user, token, older, newer = await _setup(pg)
+    assert len(await _search(pg, user, f"{token}\x00")) == 2
+    assert await _search(pg, user, "\x00") == []

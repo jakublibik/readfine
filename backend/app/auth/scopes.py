@@ -2,8 +2,8 @@
 
 Code checks a single scope (`SCOPE_MCP_READ in token.scopes`); the settings page
 offers token types, each a fixed set of scopes. `mcp:write` means the state of an
-article: read and unread now, star and archive later. The type's label says so from
-the start, because tokens already issued gain those too. Anything beyond an article's
+article: read, star and archive. The type's label says so, and a token already issued
+gains whatever is added under its scope, so anything beyond an article's
 state (labels, filters, folders) needs a scope of its own.
 """
 from typing import Literal

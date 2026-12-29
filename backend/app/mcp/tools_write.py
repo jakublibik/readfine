@@ -40,7 +40,7 @@ stay as they are. Articles that already are unread do not change."""
 STAR = """\
 Star the listed articles. A starred article is kept for good and listed under Starred.
 It does not count as the reader's own interest, so it does not affect their interest
-profile, and it does not start an AI summary. Undo with unstar."""
+profile, and by itself it starts no AI summary. Undo with unstar."""
 
 UNSTAR = """\
 Take the star off the listed articles. Without it an old article may be deleted. An
