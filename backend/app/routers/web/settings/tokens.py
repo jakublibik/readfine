@@ -93,7 +93,8 @@ async def settings_tokens_create(
     await db.commit()
 
     return templates.TemplateResponse(request, "settings/tokens.html", await _page_context(
-        user, db, new_token=raw_token, new_token_name=name))
+        user, db, new_token=raw_token, new_token_name=name,
+        new_token_is_mcp=is_mcp_type(token_type)))
 
 
 @router.post("/tokens/{token_id}/revoke", response_class=HTMLResponse)
