@@ -52,7 +52,8 @@ READ_CALLS = {
 }
 # whoami: test_both_protocol_versions_... and test_concurrent_users_... in
 # test_mcp_endpoint. The writes: test_mcp_write.
-COVERED_ELSEWHERE = {"whoami", "mark_read", "mark_unread"}
+COVERED_ELSEWHERE = {"whoami", "mark_read", "mark_unread", "star", "unstar", "archive",
+                     "unarchive"}
 TEST_ONLY = {"t_write", "t_crash", "t_slow"}  # added by the env fixture
 
 

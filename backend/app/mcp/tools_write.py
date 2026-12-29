@@ -1,4 +1,4 @@
-"""The write tools: marking listed articles read or unread, nothing else.
+"""The write tools: the read, star and archive state of listed articles, nothing else.
 
 They need the mcp:write scope and act only on ids the caller names. The service
 functions behind them are quiet on purpose: no story closed or reopened, no interest
@@ -10,7 +10,7 @@ from mcp.server.mcpserver import MCPServer
 from pydantic import Field
 
 from app.mcp.context import logged_tool, mcp_session, require_write
-from app.mcp.schemas import MarkResult
+from app.mcp.schemas import MarkResult, ReleaseResult
 from app.services import article as article_service
 
 MAX_IDS = 100
@@ -25,6 +25,8 @@ ArticleIds = Annotated[
 
 WRITE = {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": True,
          "openWorldHint": False}
+# An article no longer kept is deleted in time, like any other old one.
+RELEASE = {**WRITE, "destructiveHint": True}
 
 MARK_READ = """\
 Mark the listed articles read. Only these articles: other sources of the same story
@@ -34,6 +36,25 @@ having read them, so it does not affect their interest profile. Undo with mark_u
 MARK_UNREAD = """\
 Mark the listed articles unread. Only these articles: other sources of the same story
 stay as they are. Articles that already are unread do not change."""
+
+STAR = """\
+Star the listed articles. A starred article is kept for good and listed under Starred.
+It does not count as the reader's own interest, so it does not affect their interest
+profile, and it does not start an AI summary. Undo with unstar."""
+
+UNSTAR = """\
+Take the star off the listed articles. Without it an old article may be deleted. An
+article the reader would lose access to right away stays starred and comes back in
+refused_ids."""
+
+ARCHIVE = """\
+Archive the listed articles. An archived article is kept for good and listed under
+Archived. It does not mark it read. Undo with unarchive."""
+
+UNARCHIVE = """\
+Take the listed articles out of the archive. Without it an old article may be deleted.
+An article the reader would lose access to right away stays archived and comes back in
+refused_ids."""
 
 
 async def mark_read(article_ids: ArticleIds) -> MarkResult:
@@ -50,7 +71,42 @@ async def mark_unread(article_ids: ArticleIds) -> MarkResult:
             p.user_id, article_ids, session))
 
 
+async def _keep(article_ids: list[int], field: str) -> MarkResult:
+    p = require_write()
+    async with mcp_session() as session:
+        return MarkResult(changed_ids=await article_service.keep_ids_quietly(
+            p.user_id, article_ids, field, session))
+
+
+async def _release(article_ids: list[int], field: str) -> ReleaseResult:
+    p = require_write()
+    async with mcp_session() as session:
+        changed, refused = await article_service.release_ids_quietly(
+            p.user_id, article_ids, field, session)
+    return ReleaseResult(changed_ids=changed, refused_ids=refused)
+
+
+async def star(article_ids: ArticleIds) -> MarkResult:
+    return await _keep(article_ids, "is_starred")
+
+
+async def unstar(article_ids: ArticleIds) -> ReleaseResult:
+    return await _release(article_ids, "is_starred")
+
+
+async def archive(article_ids: ArticleIds) -> MarkResult:
+    return await _keep(article_ids, "is_archived")
+
+
+async def unarchive(article_ids: ArticleIds) -> ReleaseResult:
+    return await _release(article_ids, "is_archived")
+
+
 def register_write_tools(server: MCPServer) -> None:
-    for fn, description in ((mark_read, MARK_READ), (mark_unread, MARK_UNREAD)):
+    for fn, description, annotations in (
+        (mark_read, MARK_READ, WRITE), (mark_unread, MARK_UNREAD, WRITE),
+        (star, STAR, WRITE), (unstar, UNSTAR, RELEASE),
+        (archive, ARCHIVE, WRITE), (unarchive, UNARCHIVE, RELEASE),
+    ):
         server.tool(name=fn.__name__, description=description,
-                    annotations=WRITE)(logged_tool(fn))
+                    annotations=annotations)(logged_tool(fn))

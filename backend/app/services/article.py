@@ -1204,6 +1204,81 @@ async def mark_ids_unread_quietly(user_id: int, article_ids: list[int], db: Asyn
     return changed
 
 
+async def keep_ids_quietly(
+    user_id: int, article_ids: list[int], field: str, db: AsyncSession,
+) -> list[int]:
+    """Star or archive listed articles on the reader's behalf; returns the ids that
+    changed. ``field`` is "is_starred" or "is_archived".
+
+    For a tool acting for the reader (MCP). Sets the flag only, like a filter's star
+    (see filter_service): none of what ``_apply_star_side_effects`` adds, so it is no
+    interest signal and starts no extraction, and no summary as the web's star does.
+    Read state stays. Same access rules as ``mark_ids_read_quietly``.
+    """
+    assert field in {"is_starred", "is_archived"}
+    if not article_ids:
+        return []
+    reachable = add_article_access_joins(
+        select(
+            literal(user_id), Article.id, literal(False),
+            literal(field == "is_starred"), literal(field == "is_archived"),
+        ), user_id,
+    ).where(Article.id.in_(article_ids), article_access_predicate(), visible_article_clause())
+    stmt = pg_insert(UserArticleState).from_select(
+        ["user_id", "article_id", "is_read", "is_starred", "is_archived"], reachable,
+    ).on_conflict_do_update(
+        index_elements=["user_id", "article_id"],
+        set_={field: True},
+        where=(UserArticleState.__table__.c[field].is_not(True)),
+    ).returning(UserArticleState.__table__.c.article_id)
+    changed = sorted((await db.execute(stmt)).scalars().all())
+    await db.commit()
+    return changed
+
+
+async def release_ids_quietly(
+    user_id: int, article_ids: list[int], field: str, db: AsyncSession,
+) -> tuple[list[int], list[int]]:
+    """Take the star or archive off listed articles; returns (changed, refused) ids.
+
+    Refused are those the reader would lose with it: no subscription to the feed, and
+    nothing else keeping the article. Giving one up can't be undone, and its labels
+    would go too, so that stays with the reader. Leaves ``ever_starred`` and the rest
+    of what the reader's own star recorded.
+    """
+    assert field in {"is_starred", "is_archived"}
+    if not article_ids:
+        return [], []
+    flag = getattr(UserArticleState, field)
+    other = UserArticleState.is_archived if field == "is_starred" else UserArticleState.is_starred
+    subscribed = (
+        select(UserFeed.id)
+        .join(Article, Article.feed_id == UserFeed.feed_id)
+        .where(Article.id == UserArticleState.article_id, UserFeed.user_id == user_id)
+        .correlate(UserArticleState)
+        .exists()
+    )
+    mine = (
+        UserArticleState.user_id == user_id,
+        UserArticleState.article_id.in_(
+            select(Article.id).where(Article.id.in_(article_ids), visible_article_clause())),
+        flag.is_(True),
+    )
+    # The other flags are tested in the UPDATE itself: of two calls at once, one taking
+    # the star and one the archive, the second waits and then sees the first one's row.
+    stmt = (
+        update(UserArticleState)
+        .where(*mine, subscribed | other.is_(True) | UserArticleState.saved_at.is_not(None))
+        .values({field: False})
+        .returning(UserArticleState.article_id)
+        .execution_options(synchronize_session=False)
+    )
+    changed = sorted((await db.execute(stmt)).scalars().all())
+    refused = sorted((await db.scalars(select(UserArticleState.article_id).where(*mine))).all())
+    await db.commit()
+    return changed, refused
+
+
 def _apply_star_side_effects(state, article, *, starred: bool, extract_readable: bool) -> None:
     """Star/unstar side effects shared by toggle_article_state and update_article_state
     so web and API star behave identically.

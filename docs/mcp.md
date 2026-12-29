@@ -8,7 +8,8 @@ Claude Code or Cursor can use it to search and read your articles and answer que
 - Which feeds do I never read?
 - Why did this article get this label?
 
-It can also mark articles read or unread when you ask. It can't change anything else.
+It can also mark articles read or unread, star them and archive them when you ask. It can't
+change anything else.
 
 ## 1. Turn it on (admin)
 
@@ -20,9 +21,6 @@ work again once it is back on.
 
 In **Settings → Tokens**, pick the type **MCP** and generate a token. It is shown only once. If
 the type isn't offered, MCP is not switched on for your account.
-
-The type also mentions starring and archiving. There are no tools for those yet, but tokens you
-create now will be able to use them once they are added.
 
 An MCP token works only for MCP, and an ordinary API token doesn't work here. To cut an assistant
 off, revoke its token on the same page.
@@ -123,7 +121,7 @@ token is stored in this file. Restart Claude Desktop afterwards.
 
 ### claude.ai and other web apps
 
-These sign in with OAuth, which Readfine doesn't support yet.
+These can't connect. They sign in with OAuth, and Readfine only accepts a token.
 
 ## Tools
 
@@ -137,11 +135,16 @@ These sign in with OAuth, which Readfine doesn't support yet.
 | `get_interest_profile` | The terms and AI profile your articles are scored against |
 | `get_reading_stats` | What you actually read, per feed and label |
 | `mark_read`, `mark_unread` | Marks the listed articles, up to 100 at a time |
+| `star`, `unstar`, `archive`, `unarchive` | Stars or archives the listed articles, or takes that back, up to 100 at a time |
 | `whoami` | The account the token belongs to |
 
 Reading an article this way doesn't mark it read. Marking one read through an assistant doesn't
 count as you having read it, so it leaves your interest profile alone. It also leaves the other
 sources of the same story as they are.
+
+A star from an assistant doesn't count as your interest either, and it doesn't start an AI summary
+the way your own star can. If you no longer subscribe to a feed and only the star or the archive
+keeps an article for you, the assistant can't take it off. You can still do that in Readfine.
 
 Three limits to know about:
 

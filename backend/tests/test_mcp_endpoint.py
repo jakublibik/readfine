@@ -279,7 +279,7 @@ async def test_both_protocol_versions_with_the_production_host(env, mode):
         res = await c.call_tool("whoami", {})
     assert res.structured_content == {
         "user_id": env.ids["user"], "display_name": "mcp user", "role": "user",
-        "can_mark_read": True}
+        "can_change_articles": True}
 
 
 async def test_read_only_token_cannot_call_a_write_tool(env):

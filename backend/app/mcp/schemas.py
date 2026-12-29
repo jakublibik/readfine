@@ -233,6 +233,13 @@ class MarkResult(BaseModel):
                     "that state, or is not an article the reader has.")
 
 
+class ReleaseResult(MarkResult):
+    refused_ids: list[int] = Field(
+        description="Left as they were, because the reader would lose the article: they "
+                    "are not subscribed to its feed and nothing else keeps it. They can "
+                    "still do it in Readfine.")
+
+
 class FeedStat(BaseModel):
     feed_id: int
     title: str

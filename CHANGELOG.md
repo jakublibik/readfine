@@ -19,7 +19,7 @@ The app shows this file at `/changelog`, with the `### Upgrade notes` sections f
 
 ### Added
 
-- You can connect an AI assistant such as Claude Code or Cursor to Readfine over MCP, if your admin allows it. It can search and read your articles, look at your feeds, filters, saved searches, reading stats and interest profile, and mark articles read or unread when you ask. Try "what mattered in my feeds this week" or "which feeds do I never read". Create a token of the type **MCP** in **Settings → Tokens** and follow the [setup guide](https://github.com/jakublibik/readfine/blob/master/docs/mcp.md). Whatever the assistant reads goes to the AI provider it uses, and the privacy policy now says so. Existing API tokens work as before and can't be used for MCP.
+- You can connect an AI assistant such as Claude Code or Cursor to Readfine over MCP, if your admin allows it. It can search and read your articles, look at your feeds, filters, saved searches, reading stats and interest profile, and mark articles read or unread, star or archive them when you ask. Try "what mattered in my feeds this week" or "which feeds do I never read". Create a token of the type **MCP** in **Settings → Tokens** and follow the [setup guide](https://github.com/jakublibik/readfine/blob/master/docs/mcp.md). Whatever the assistant reads goes to the AI provider it uses, and the privacy policy now says so. Existing API tokens work as before and can't be used for MCP.
 
 ### Changed
 
