@@ -28,6 +28,12 @@ WRITE = {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": True
 # An article no longer kept is deleted in time, like any other old one.
 RELEASE = {**WRITE, "destructiveHint": True}
 
+# In the description as well as in the result's schema: clients such as Claude Code show
+# the model only the description.
+RESULT = """
+Returns changed_ids, and not_found_ids for ids that are not an article the reader has.
+An id in no list already was in that state."""
+
 MARK_READ = """\
 Mark the listed articles read. Only these articles: other sources of the same story
 (story_id) stay unread unless their ids are listed too. It does not count as the reader
@@ -109,5 +115,5 @@ def register_write_tools(server: MCPServer) -> None:
         (star, STAR, WRITE), (unstar, UNSTAR, RELEASE),
         (archive, ARCHIVE, WRITE), (unarchive, UNARCHIVE, RELEASE),
     ):
-        server.tool(name=fn.__name__, description=description,
+        server.tool(name=fn.__name__, description=description + RESULT,
                     annotations=annotations)(logged_tool(fn))
