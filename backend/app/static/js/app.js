@@ -3717,15 +3717,15 @@ document.body.addEventListener('htmx:confirm', function (e) {
     var btn = e.target.closest('#mobile-bottom-refresh-btn');
     if (!btn) return;
     var url = _activeNavGet || '/htmx/articles';
-    // The icon spins while the list loads and always finishes its turn: a quick load
-    // that brings nothing new would otherwise look like a tap that did nothing.
+    // The icon spins while the list loads and always finishes its half turn: a quick
+    // load that brings nothing new would otherwise look like a tap that did nothing.
     var icon = btn.querySelector('svg');
     icon.onanimationiteration = null;
-    icon.classList.add('animate-spin');
+    icon.classList.add('animate-half-turn');
     function stopAfterTurn() {
       icon.onanimationiteration = function () {
         icon.onanimationiteration = null;
-        icon.classList.remove('animate-spin');
+        icon.classList.remove('animate-half-turn');
       };
     }
     htmx.ajax('GET', url, { target: '#article-list', swap: 'innerHTML' })
