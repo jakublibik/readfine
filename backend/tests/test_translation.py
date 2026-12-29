@@ -50,6 +50,20 @@ def test_drops_empty_and_overlong_answers():
     assert ts.parse_translations(raw, ORIG) == {}
 
 
+def test_a_corrected_reply_wins_over_the_first():
+    """Haiku repeats the original headline, notices, and sends the array again."""
+    raw = (
+        '[{"id": 1, "title": "Первый заголовок"}, {"id": 2, "title": "Second"}]\n\n'
+        'Wait, correction: the translation should be:\n\n[{"id": 1, "title": "First [video]"}]'
+    )
+    assert ts.parse_translations(raw, ORIG) == {1: "First [video]", 2: "Second"}
+
+
+def test_brackets_and_a_broken_array_around_the_answer_do_not_hide_it():
+    raw = 'Note [a]: [{"id": 1, "title": "Fir\n[{"id": 1, "title": "First"}] (see [1])'
+    assert ts.parse_translations(raw, ORIG) == {1: "First"}
+
+
 @pytest.mark.parametrize("raw", ["", "Sorry, I can't help", "[{]", '{"id": 1}', "[1, 2]"])
 def test_unusable_reply_gives_nothing(raw):
     assert ts.parse_translations(raw, ORIG) == {}

@@ -32,6 +32,7 @@ The app shows this file at `/changelog`, with the `### Upgrade notes` sections f
 - AI chat over an article keeps every message when you send another one before the last answer arrives, for example from a second tab. Clearing the chat while an answer is on its way now really clears it, and text you type while waiting stays in the box.
 - Removing a star no longer hangs while the summary of that article is being generated.
 - Feeds are no longer switched off after a few hours of HTTP 503 (service unavailable) answers, which YouTube sends in waves. They now get the same patience as feeds whose site refuses requests: the first retry comes after 15 minutes, later ones less often, and the feed is switched off only after about four days of nothing but refusals. Feeds already switched off have to be turned back on, by an admin with **Reset errors** in **Admin → Feeds** or by saving the feed's settings.
+- Headlines no longer stay untranslated when the AI model corrects itself in its answer. Readfine now uses the corrected translation.
 - On a phone, buttons no longer stay highlighted after you tap them. The refresh button in the bottom bar spins while the list loads.
 - Double-clicking **Generate briefing** in Catch me up no longer shows a "too many requests" error.
 - Stopping or updating the Docker containers shuts the app down properly. Before, the app never got the signal to stop and Docker killed it after a timeout, which could cut off work in progress and lose the last minute of traffic statistics.
