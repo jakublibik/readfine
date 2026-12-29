@@ -32,24 +32,41 @@ off, revoke its token on the same page.
 Replace `readfine.example.com` with the address of your instance. The path is `/mcp`, without a
 slash at the end.
 
-Whoever has the token can read your articles, so keep it out of files you share or commit. The
-first two setups below read it from an environment variable named `READFINE_MCP`.
+Whoever has the token can read your articles, so keep it out of files you share or commit.
 
-### Claude Code
+- **Claude Code** and **Cursor** read it from an environment variable. Save the token first, then
+  follow the section for your app.
+- **Claude Desktop** keeps it in its own configuration. Skip to
+  [its section](#claude-desktop).
 
-Set the variable to the token itself. On macOS and Linux, put this in your shell profile:
+### Save the token (Claude Code and Cursor)
 
-```bash
-export READFINE_MCP='your-token'
-```
+Follow the steps for your system. Replace only `your-token` with the token you copied, and keep the
+quotes around it. `READFINE_MCP` is the name of the variable, so leave it as it is.
 
-On Windows, in PowerShell (it takes effect in newly opened terminals):
+**Windows**
+
+Run this in PowerShell. `'User'` is also part of the command, don't put your name there:
 
 ```powershell
 [Environment]::SetEnvironmentVariable('READFINE_MCP', 'your-token', 'User')
 ```
 
-Then add the server:
+**macOS and Linux**
+
+Add this line to your shell profile, usually `~/.zshrc` on macOS and `~/.bashrc` on Linux:
+
+```bash
+export READFINE_MCP='your-token'
+```
+
+**On any system**, close the terminal and open a new one. The variable isn't there in windows that
+were already open.
+
+### Claude Code
+
+Run this in the new terminal. It is the same on Windows (in PowerShell), macOS and Linux. Replace
+only the address and leave `${READFINE_MCP}` as it is, Claude Code fills in the token itself:
 
 ```bash
 claude mcp add --transport http --scope user readfine https://readfine.example.com/mcp --header 'Authorization: Bearer ${READFINE_MCP}'
@@ -60,7 +77,12 @@ configuration file. Run `/mcp` inside Claude Code to check that the server is co
 
 ### Cursor
 
-Set the same variable, then add this to `~/.cursor/mcp.json`:
+Open the configuration file, or create it if it doesn't exist:
+
+- **Windows:** `%USERPROFILE%\.cursor\mcp.json`
+- **macOS and Linux:** `~/.cursor/mcp.json`
+
+Add this. Replace only the address and leave `${env:READFINE_MCP}` as it is:
 
 ```json
 {
@@ -73,15 +95,16 @@ Set the same variable, then add this to `~/.cursor/mcp.json`:
 }
 ```
 
-Restart Cursor afterwards. If it reports an authentication error, it was probably started without
-the variable; starting it from a terminal that has it helps.
+Quit Cursor completely and start it again. If it reports an authentication error, it was probably
+started without the variable; starting it from a terminal that has it helps.
 
 ### Claude Desktop
 
 Claude Desktop can't send a token to a remote server by itself, so it needs the
 [`mcp-remote`](https://github.com/geelen/mcp-remote) bridge, which runs on
 [Node.js](https://nodejs.org). Open the configuration under **Settings → Developer → Edit Config**
-and add:
+and add this, with your address and your token in place of `your-token`. Keep the word `Bearer` and
+the space after it:
 
 ```json
 {
