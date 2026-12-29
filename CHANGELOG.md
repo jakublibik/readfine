@@ -24,6 +24,7 @@ The app shows this file at `/changelog`, with the `### Upgrade notes` sections f
 ### Changed
 
 - The unread and total counts in the sidebar load about three times faster on accounts with many articles, and the count above an article list about twice as fast. The sidebar refreshes them after every article you open.
+- Searching for a common word is several times faster when sorted by search relevance. If more than 500 articles match, the best 500 by title are ranked and the rest follow from the newest.
 
 ### Fixed
 

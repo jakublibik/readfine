@@ -13,6 +13,7 @@ back. Skips automatically if the DB is unreachable.
 import uuid
 from datetime import datetime, timedelta, timezone
 
+import pytest
 import pytest_asyncio
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
@@ -110,3 +111,82 @@ async def test_sort_oldest_first(pg):
     user, token, older, newer = await _setup(pg)
     ids = [i.id for i in await _search(pg, user, token, sort_order="oldest")]
     assert ids == [older.id, newer.id]
+
+
+async def test_relevance_ranks_a_capped_number_and_pages_through_the_rest(pg, monkeypatch):
+    """An old title match makes the cut before newer body matches; matches past the
+    cut follow by date; paging meets each article once."""
+    monkeypatch.setattr("app.services.article.MAX_RANKED_MATCHES", 2)
+    user, token, older, newer = await _setup(pg)
+    feed = await pg.get(Feed, older.feed_id)
+    body = []
+    for hours in (3, 2, 1):  # newer than both title matches
+        a = await _art(pg, feed, title="plain", published_at=NOW + timedelta(hours=hours))
+        a.content = f"<p>{token}</p>"
+        body.append(a)
+    await pg.flush()
+
+    want = [newer.id, older.id, *(a.id for a in body)]
+    rows = await _search(pg, user, token, sort_order="relevance")
+    assert [r.id for r in rows] == want
+    assert [r.sort_key is None for r in rows] == [False, False, True, True, True]
+
+    seen, cursor = [], {}
+    while page := await list_articles(user=user, db=pg, q=token, sort_order="relevance",
+                                      limit=1, **cursor):
+        assert len(seen) < len(want)
+        seen.append(page[0].id)
+        cursor = dict(cursor_ts=page[0].sort_ts, cursor_id=page[0].id,
+                      cursor_key=page[0].sort_key)
+    assert seen == want
+
+
+async def test_marking_read_between_pages_skips_nothing(pg, monkeypatch):
+    monkeypatch.setattr("app.services.article.MAX_RANKED_MATCHES", 4)
+    user, token, older, _ = await _setup(pg)
+    feed = await pg.get(Feed, older.feed_id)
+    want = {older.id}
+    for i in range(12):  # the older the article, the higher its rank
+        a = await _art(pg, feed, title="plain", published_at=NOW - timedelta(days=i + 1))
+        a.content = f"<p>{f'{token} ' * (i + 1)}</p>"
+        want.add(a.id)
+    await pg.flush()
+
+    seen, cursor = [], {}
+    while page := await list_articles(user=user, db=pg, q=token, sort_order="relevance",
+                                      unread_only=True, limit=2, **cursor):
+        assert len(seen) < len(want)
+        seen += [r.id for r in page]
+        pg.add_all(UserArticleState(user_id=user.id, article_id=r.id, is_read=True) for r in page)
+        await pg.flush()
+        cursor = dict(cursor_ts=page[-1].sort_ts, cursor_id=page[-1].id,
+                      cursor_key=page[-1].sort_key)
+    assert len(seen) == len(want) and set(seen) == want
+
+
+@pytest.mark.parametrize("query", ["{t} other", "{t} -absent", '{t} -"absent words"', '"{t} other"'])
+async def test_ranked_matches_are_picked_by_any_wanted_word_in_the_title(pg, monkeypatch, query):
+    """Of two matches past the cut, a title with a wanted word beats a shorter, newer
+    title without one; with no such word the newer one is picked."""
+    monkeypatch.setattr("app.services.article.MAX_RANKED_MATCHES", 1)
+    user, token, older, newer = await _setup(pg)
+    feed = await pg.get(Feed, older.feed_id)
+    await pg.delete(older)
+    newer.title = f"a rather long title with {token} in it"
+    newer.content = f"<p>{token} other</p>"
+    plain = []
+    for hours, title in ((1, "short"), (2, "a much longer title than the other one")):
+        a = await _art(pg, feed, title=title, published_at=NOW + timedelta(hours=hours))
+        a.content = f"<p>{token} other</p>"
+        plain.append(a)
+    await pg.flush()
+    q = query.format(t=token)
+    rows = await _search(pg, user, q, sort_order="relevance")
+    assert [r.id for r in rows if r.sort_key is not None] == [newer.id]
+
+    newer.title = "nothing here"
+    newer.content = "<p>nothing</p>"
+    await pg.flush()
+    rows = await _search(pg, user, q, sort_order="relevance")
+    assert [r.id for r in rows] == [plain[1].id, plain[0].id]
+    assert rows[0].sort_key is not None and rows[1].sort_key is None

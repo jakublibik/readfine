@@ -143,12 +143,14 @@ Reading an article this way doesn't mark it read. Marking one read through an as
 count as you having read it, so it leaves your interest profile alone. It also leaves the other
 sources of the same story as they are.
 
-Two limits to know about:
+Three limits to know about:
 
 - Reading stats go back only as far as the instance keeps articles, because older unread ones are
   deleted. Starred, archived and saved articles stay, and the assistant can still find them.
 - A search that takes longer than 10 seconds is stopped, and the assistant is told to narrow it
   down. This mostly happens with very common words.
+- Sorted by best match, a search ranks up to 500 articles, those with a match in the title first.
+  Any others follow from the newest.
 
 ## Privacy and safety
 
