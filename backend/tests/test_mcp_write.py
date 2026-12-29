@@ -186,7 +186,9 @@ async def test_unstar_and_unarchive_keep_what_the_reader_did(world, on, off, fla
 async def test_the_last_thing_keeping_an_article_is_not_taken_off(world):
     # `kept` is starred and its feed is not subscribed.
     res = await world.call("unstar", "kept", "foreign")
-    assert res.structured_content == {"changed_ids": [], "refused_ids": [world.ids["kept"]]}
+    assert res.structured_content == {
+        "changed_ids": [], "refused_ids": [world.ids["kept"]],
+        "not_found_ids": [world.ids["foreign"]]}
     assert (await world.states())["kept"].is_starred
 
     assert await world.changed("archive", "kept") == {"kept"}
@@ -209,3 +211,16 @@ async def test_read_scope_cannot_star_or_archive(world, tool):
     assert res.is_error and "read-only" in res.content[0].text
     s = (await world.states())["first"]
     assert (s.is_starred, s.is_archived) == (tool == "unstar", tool == "unarchive")
+
+
+@pytest.mark.parametrize("tool, state", [
+    ("mark_read", {"is_read": True, "read_at": THEN}), ("mark_unread", {}),
+    ("star", {"is_starred": True}), ("unstar", {}),
+    ("archive", {"is_archived": True}), ("unarchive", {}),
+])
+async def test_an_id_the_reader_lacks_is_told_from_one_already_done(world, tool, state):
+    await world.set_state("first", **state)
+    res = await world.call(tool, "first", "foreign", "foreign", "stub", extra=[2**62])
+    out = res.structured_content
+    assert out["changed_ids"] == [] and not out.get("refused_ids")
+    assert out["not_found_ids"] == sorted([world.ids["foreign"], world.ids["stub"], 2**62])

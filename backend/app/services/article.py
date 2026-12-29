@@ -1149,6 +1149,16 @@ async def mark_articles_read_batch(
     await db.commit()
 
 
+async def missing_ids(user_id: int, article_ids: list[int], db: AsyncSession) -> list[int]:
+    """The listed ids that are no article of this reader's: someone else's, a retention
+    stub or no article at all, not told apart. What the quiet writes below leave out."""
+    found = (await db.scalars(
+        add_article_access_joins(select(Article.id), user_id).where(
+            Article.id.in_(article_ids), article_access_predicate(), visible_article_clause())
+    )).all()
+    return sorted(set(article_ids) - set(found))
+
+
 async def mark_ids_read_quietly(user_id: int, article_ids: list[int], db: AsyncSession) -> list[int]:
     """Mark listed articles read on the reader's behalf; returns the ids that changed.
 

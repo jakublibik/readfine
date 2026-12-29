@@ -4,7 +4,7 @@ They need the mcp:write scope and act only on ids the caller names. The service
 functions behind them are quiet on purpose: no story closed or reopened, no interest
 signal, nothing that costs AI credit.
 """
-from typing import Annotated
+from typing import Annotated, Any
 
 from mcp.server.mcpserver import MCPServer
 from pydantic import Field
@@ -57,33 +57,34 @@ An article the reader would lose access to right away stays archived and comes b
 refused_ids."""
 
 
-async def mark_read(article_ids: ArticleIds) -> MarkResult:
+async def _write(article_ids: list[int], write) -> tuple[Any, list[int]]:
+    """Run a service write; returns what it did and the ids the reader doesn't have."""
     p = require_write()
     async with mcp_session() as session:
-        return MarkResult(changed_ids=await article_service.mark_ids_read_quietly(
-            p.user_id, article_ids, session))
+        missing = await article_service.missing_ids(p.user_id, article_ids, session)
+        return await write(p.user_id, article_ids, session), missing
+
+
+async def mark_read(article_ids: ArticleIds) -> MarkResult:
+    changed, missing = await _write(article_ids, article_service.mark_ids_read_quietly)
+    return MarkResult(changed_ids=changed, not_found_ids=missing)
 
 
 async def mark_unread(article_ids: ArticleIds) -> MarkResult:
-    p = require_write()
-    async with mcp_session() as session:
-        return MarkResult(changed_ids=await article_service.mark_ids_unread_quietly(
-            p.user_id, article_ids, session))
+    changed, missing = await _write(article_ids, article_service.mark_ids_unread_quietly)
+    return MarkResult(changed_ids=changed, not_found_ids=missing)
 
 
 async def _keep(article_ids: list[int], field: str) -> MarkResult:
-    p = require_write()
-    async with mcp_session() as session:
-        return MarkResult(changed_ids=await article_service.keep_ids_quietly(
-            p.user_id, article_ids, field, session))
+    changed, missing = await _write(
+        article_ids, lambda uid, ids, db: article_service.keep_ids_quietly(uid, ids, field, db))
+    return MarkResult(changed_ids=changed, not_found_ids=missing)
 
 
 async def _release(article_ids: list[int], field: str) -> ReleaseResult:
-    p = require_write()
-    async with mcp_session() as session:
-        changed, refused = await article_service.release_ids_quietly(
-            p.user_id, article_ids, field, session)
-    return ReleaseResult(changed_ids=changed, refused_ids=refused)
+    (changed, refused), missing = await _write(
+        article_ids, lambda uid, ids, db: article_service.release_ids_quietly(uid, ids, field, db))
+    return ReleaseResult(changed_ids=changed, refused_ids=refused, not_found_ids=missing)
 
 
 async def star(article_ids: ArticleIds) -> MarkResult:

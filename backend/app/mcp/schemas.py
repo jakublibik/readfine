@@ -229,8 +229,10 @@ class DailyReads(BaseModel):
 
 class MarkResult(BaseModel):
     changed_ids: list[int] = Field(
-        description="The articles this call changed. An id missing here already was in "
-                    "that state, or is not an article the reader has.")
+        description="The articles this call changed. An id in none of the lists already "
+                    "was in that state.")
+    not_found_ids: list[int] = Field(
+        description="Ids that are not an article the reader has. Nothing was done for them.")
 
 
 class ReleaseResult(MarkResult):
