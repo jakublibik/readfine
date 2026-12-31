@@ -12,6 +12,8 @@ The app shows this file at `/changelog`, with the `### Upgrade notes` sections f
 
 ## [Unreleased]
 
+## [0.24.0] - 2026-12-30
+
 ### Upgrade notes
 
 - MCP access is off after the update. Turn it on in **Admin → Settings**, for admins only or for everyone.
